@@ -5,11 +5,10 @@
  *
  * Provides instance-scoped raid and dungeon consumables to controlled Playerbots.
  *
- * Initial profile:
- *   Molten Core
+ * Vanilla raid profiles: MC, Onyxia, BWL, ZG, AQ20, AQ40 and Naxx40.
  *
- * Command:
- *   .bot consumables mc
+ * Commands:
+ *   .bot consumables mc | onyxia | bwl | zg | aq20 | aq40 | naxx
  *   .bot consumables status
  *   .bot consumables clear
  *
@@ -30,6 +29,7 @@
 #include "DBCStores.h"
 #include "GameTime.h"
 #include "GreaterFireProtectionOneShot.h"
+#include "VanillaRaidConsumableProfiles.h"
 #include "Group.h"
 #include "HunterAmmoProvision.h"
 #include "Item.h"
@@ -264,7 +264,8 @@ namespace
         DireMaulWest,
         DireMaulNorth,
         BlackrockLower,
-        BlackrockUpper
+        BlackrockUpper,
+        VanillaRaid
     };
 
     enum class BotConsumableRole : uint8
@@ -330,6 +331,7 @@ namespace
         std::string Profile;
         uint32 UpdateTimer = 0;
         uint32 RequiredMapId = 0;
+        uint32 RequiredInstanceId = 0;
         ProfileArea RequiredArea = ProfileArea::Any;
         std::vector<TrackedAura> Auras;
         std::vector<TimedAura> TimedAuras;
@@ -1249,17 +1251,21 @@ namespace
     }
 
     // =========================================================
-    // Common Molten Core preparation
+    // Common Vanilla raid preparation
     // =========================================================
 
-    void PrepareMoltenCoreCommon(
+    void PrepareRaidCommon(
         Player* bot,
         RaidConsumableTracker& tracker,
-        PreparationStats& stats)
+        PreparationStats& stats,
+        NaxxramasRaidConsumables::Profile const& profile)
     {
-        // Preserve the legacy initial application. The optional timed
-        // refresh never schedules unless this initial call succeeds.
-        ApplyTimedGreaterFireProtection(bot, tracker, stats);
+        // The optional 90-second refresh remains exclusive to MC.
+        if (profile.Command == "mc")
+            ApplyTimedGreaterFireProtection(bot, tracker, stats);
+        else
+            ApplyItemAura(bot, bot, profile.ProtectionItem, profile.ProtectionName,
+                false, tracker, stats);
 
         // Playerbots already understands these inventory items.
         TopUpVanillaStack(
@@ -2575,13 +2581,14 @@ void PrepareManaUser(
     }
 
     // =========================================================
-    // Main Molten Core class/spec dispatcher
+    // Main Vanilla raid class/spec dispatcher
     // =========================================================
 
-    bool PrepareMoltenCoreBot(
+    bool PrepareRaidBot(
         Player* bot,
         RaidConsumableTracker& tracker,
-        PreparationStats& stats)
+        PreparationStats& stats,
+        NaxxramasRaidConsumables::Profile const& profile)
     {
         if (!bot)
             return false;
@@ -2609,10 +2616,11 @@ void PrepareManaUser(
             return false;
         }
 
-        PrepareMoltenCoreCommon(
+        PrepareRaidCommon(
             bot,
             tracker,
-            stats);
+            stats,
+            profile);
 
         SupplyRaidReagents(
             bot,
@@ -2941,6 +2949,14 @@ void PrepareManaUser(
         {
             case ProfileArea::Any:
                 return true;
+            case ProfileArea::VanillaRaid:
+            {
+                auto const* profile = NaxxramasRaidConsumables::FindByMap(requiredMapId);
+                auto const* map = player->GetMap();
+                return profile && map && NaxxramasRaidConsumables::LocationAllowed(
+                    *profile, player->GetMapId(), map->IsRaid(), player->GetLevel(),
+                    map->GetDifficulty() == RAID_DIFFICULTY_10MAN_HEROIC);
+            }
             case ProfileArea::StratholmeUndead:
                 return IsStratholmeUndeadSide(player);
             case ProfileArea::DireMaulEast:
@@ -3074,6 +3090,10 @@ void PrepareManaUser(
             if (!bot ||
                 !bot->IsInWorld() ||
                 !bot->IsAlive() ||
+                (tracker.RequiredArea == ProfileArea::VanillaRaid &&
+                    (bot->GetMap() != master->GetMap() ||
+                    (!manager->GetPlayerBot(timed.BotGuid) &&
+                        !RandomBotIsInPreparationScope(master, bot)))) ||
                 !IsProfileLocationValid(
                     master,
                     tracker.RequiredMapId,
@@ -3548,7 +3568,9 @@ public:
         handler->SendSysMessage(
             ".bot consumables 1-54");
         handler->SendSysMessage(
-            ".bot consumables mara | sunken | brd | scholo | stratud | dm | lbrs | ubrs | mc");
+            ".bot consumables mara | sunken | brd | scholo | stratud | dm | lbrs | ubrs");
+        handler->SendSysMessage(
+            ".bot consumables mc | onyxia | bwl | zg | aq20 | aq40 | naxx");
         handler->SendSysMessage(
             ".bot consumables status | clear");
         handler->SendSysMessage(
@@ -3585,6 +3607,8 @@ public:
         tracker.Profile = profile;
         tracker.UpdateTimer = 0;
         tracker.RequiredMapId = mapId;
+        tracker.RequiredInstanceId = area == ProfileArea::VanillaRaid && master->GetMap()
+            ? master->GetMap()->GetInstanceId() : 0;
         tracker.RequiredArea = area;
         tracker.Auras.clear();
         tracker.TimedAuras.clear();
@@ -3718,8 +3742,9 @@ public:
         return manager;
     }
 
-    static bool HandleMoltenCoreCommand(
+    static bool HandleRaidCommand(
         ChatHandler* handler,
+        NaxxramasRaidConsumables::Profile const& profile,
         bool debugMode)
     {
         Player* master =
@@ -3729,11 +3754,12 @@ public:
         if (!master)
             return false;
 
-        if (master->GetMapId() !=
-            MAP_MOLTEN_CORE)
+        ProfileArea const area = profile.Command == "mc" ? ProfileArea::Any : ProfileArea::VanillaRaid;
+        if (!master->GetMap() || !IsProfileLocationValid(master, profile.MapId, area))
         {
-            handler->SendSysMessage(
-                "[Bot Consumables] The Molten Core profile can only be used inside Molten Core.");
+            handler->PSendSysMessage(
+                "[Bot Consumables] The {} profile can only be used inside its allowed raid (Vanilla level and difficulty for new profiles).",
+                profile.Label);
             return true;
         }
 
@@ -3748,9 +3774,9 @@ public:
         RaidConsumableTracker& tracker =
             ResetTracker(
                 master,
-                "mc",
-                MAP_MOLTEN_CORE,
-                ProfileArea::Any);
+                std::string(profile.Command),
+                profile.MapId,
+                area);
 
         PreparationStats stats;
         stats.DebugEnabled = debugMode;
@@ -3767,16 +3793,18 @@ public:
                     bot) ||
                 !IsProfileLocationValid(
                     bot,
-                    MAP_MOLTEN_CORE,
-                    ProfileArea::Any))
+                    profile.MapId,
+                    area) ||
+                bot->GetMap() != master->GetMap())
             {
                 continue;
             }
 
-            PrepareMoltenCoreBot(
+            PrepareRaidBot(
                 bot,
                 tracker,
-                stats);
+                stats,
+                profile);
         }
 
         if (master->GetGroup())
@@ -3796,8 +3824,9 @@ public:
                         bot) ||
                     !IsProfileLocationValid(
                         bot,
-                        MAP_MOLTEN_CORE,
-                        ProfileArea::Any))
+                        profile.MapId,
+                        area) ||
+                    bot->GetMap() != master->GetMap())
                 {
                     continue;
                 }
@@ -3811,10 +3840,11 @@ public:
                     continue;
                 }
 
-                PrepareMoltenCoreBot(
+                PrepareRaidBot(
                     bot,
                     tracker,
-                    stats);
+                    stats,
+                    profile);
             }
         }
 
@@ -3830,7 +3860,7 @@ public:
 
         SendPreparationSummary(
             handler,
-            "Molten Core",
+            profile.Label,
             stats);
 
         return true;
@@ -4483,8 +4513,10 @@ public:
             command == "lbrs" ||
             command == "ubrs";
 
+        auto const* raidProfile = NaxxramasRaidConsumables::Find(command);
+
         bool isPreparationCommand =
-            command == "mc" ||
+            raidProfile != nullptr ||
             isLevelCommand ||
             isNamedCommand;
 
@@ -4524,10 +4556,11 @@ public:
                 "[Bot Consumables][Debug] Detailed failure reporting is enabled for this preparation only.");
         }
 
-        if (command == "mc")
+        if (raidProfile)
         {
-            return HandleMoltenCoreCommand(
+            return HandleRaidCommand(
                 handler,
+                *raidProfile,
                 debugMode);
         }
 
@@ -4616,7 +4649,9 @@ public:
         if (!IsProfileLocationValid(
                 player,
                 tracker.RequiredMapId,
-                tracker.RequiredArea))
+                tracker.RequiredArea) ||
+            (tracker.RequiredArea == ProfileArea::VanillaRaid &&
+                player->GetMap()->GetInstanceId() != tracker.RequiredInstanceId))
         {
             ClearTrackedAuras(player, tracker);
             RaidConsumableTrackers.erase(itr);
