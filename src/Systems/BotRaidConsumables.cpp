@@ -603,21 +603,21 @@ namespace
         uint32 amountToAdd =
             targetCount - currentCount;
 
-        if (!bot->AddItem(itemId, amountToAdd))
+        bool const added = bot->AddItem(itemId, amountToAdd);
+        uint32 const observedCount = bot->GetItemCount(itemId, false);
+        uint32 const observedDelta = observedCount > currentCount
+            ? observedCount - currentCount : 0;
+        uint32 const actualAdded = std::min(observedDelta, amountToAdd);
+        stats.ItemsAdded += actualAdded;
+        if (raidReagent)
+            stats.ReagentsAdded += actualAdded;
+        if (!added || observedCount != targetCount)
         {
             ++stats.ItemFailures;
-            RecordItemFailure(
-                stats,
-                bot,
-                itemId,
-                "AddItem could not add the requested quantity");
+            RecordItemFailure(stats, bot, itemId,
+                "AddItem did not complete the requested top-up or inventory observation was inconsistent");
             return false;
         }
-
-        stats.ItemsAdded += amountToAdd;
-
-        if (raidReagent)
-            stats.ReagentsAdded += amountToAdd;
 
         return true;
     }
