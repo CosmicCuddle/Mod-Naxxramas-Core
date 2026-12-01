@@ -1267,10 +1267,6 @@ namespace
             ApplyItemAura(bot, bot, profile.ProtectionItem, profile.ProtectionName,
                 false, tracker, stats);
 
-        // Onyxia reserve: inventory potions, not a new automatic aura refresh.
-        if (profile.Command == "onyxia")
-            TopUpToCount(bot, profile.ProtectionItem, 5, stats);
-
         // Playerbots already understands these inventory items.
         TopUpVanillaStack(
             bot,
@@ -2825,6 +2821,10 @@ void PrepareManaUser(
                 return false;
             }
         }
+
+        // Fill the optional Onyxia reserve only after the established class and common supplies.
+        if (profile.Command == "onyxia")
+            TopUpToCount(bot, profile.ProtectionItem, 5, stats);
 
         ++stats.BotsPrepared;
         return true;
