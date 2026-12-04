@@ -359,7 +359,9 @@ namespace
         uint32 CachesAdded = 0;
         uint32 ReagentsAdded = 0;
         uint32 HunterAmmoAdded = 0;
-        uint32 HunterDoomshotAdded = 0;
+        uint32 HunterPremiumAdded = 0;
+        uint32 HunterStandardMissing = 0;
+        uint32 HunterPremiumMissing = 0;
         uint32 HunterAmmoSkipped = 0;
         uint32 HunterAmmoNeedsSelection = 0;
         uint32 PetBuffsSkipped = 0;
@@ -720,14 +722,14 @@ namespace
         Player* bot,
         uint32 effectiveLevel,
         PreparationStats& stats,
-        bool moltenCoreProfile = false)
+        std::string_view raidProfile = {})
     {
         if (!bot || bot->getClass() != CLASS_HUNTER)
             return;
 
         NaxxramasHunterAmmo::Result const result =
             NaxxramasHunterAmmo::TopUpHunterAmmo(
-                bot, effectiveLevel, moltenCoreProfile);
+                bot, effectiveLevel, raidProfile);
 
         using NaxxramasHunterAmmo::Status;
 
@@ -735,14 +737,16 @@ namespace
             result.status == Status::SkippedNotEligible)
             return;
 
+        stats.HunterStandardMissing += result.standardMissing;
+        stats.HunterPremiumMissing += result.premiumMissing;
+        if (result.needsSelection || result.status == Status::AddedVendorAmmoNeedsSelection)
+            ++stats.HunterAmmoNeedsSelection;
+
         if (result.added)
         {
             stats.ItemsAdded += result.added;
             stats.HunterAmmoAdded += result.added;
-            stats.HunterDoomshotAdded += result.doomshotAdded;
-
-            if (result.status == Status::AddedVendorAmmoNeedsSelection)
-                ++stats.HunterAmmoNeedsSelection;
+            stats.HunterPremiumAdded += result.premiumAdded;
             return;
         }
 
@@ -763,7 +767,7 @@ namespace
         {
             AddConsumableDebugMessage(stats,
                 bot->GetName() +
-                ": MC quiver mode skipped (no matching equipped 16-slot quiver/ammo pouch).");
+                ": Raid ammunition skipped (no matching equipped quiver/ammo pouch).");
         }
         else if (result.status == Status::NoCompatibleRangedWeapon)
         {
@@ -1668,7 +1672,7 @@ void PrepareManaUser(
 
         // A missing pet must NOT prevent the Hunter's ammunition top-up.
         SupplyHunterAmmoForBot(
-            bot, std::min<uint32>(bot->GetLevel(), 60), stats, tracker.Profile == "mc");
+            bot, std::min<uint32>(bot->GetLevel(), 60), stats, tracker.Profile);
 
         Pet* pet = bot->GetPet();
 
@@ -3774,11 +3778,18 @@ public:
                 stats.HunterAmmoAdded);
         }
 
-        if (stats.HunterDoomshotAdded > 0)
+        if (stats.HunterPremiumAdded > 0)
         {
             handler->PSendSysMessage(
-                "{} Doomshot arrow(s) added within the 200-arrow rare allowance (counted in Hunter ammo total).",
-                stats.HunterDoomshotAdded);
+                "{} premium ammunition item(s) supplied (included in Hunter ammo total).",
+                stats.HunterPremiumAdded);
+        }
+
+        if (stats.HunterStandardMissing || stats.HunterPremiumMissing)
+        {
+            handler->PSendSysMessage(
+                "Raid ammunition target shortfalls: {} standard, {} eligible premium pieces (capacity or native inventory limits).",
+                stats.HunterStandardMissing, stats.HunterPremiumMissing);
         }
 
         if (stats.HunterAmmoNeedsSelection > 0)
