@@ -31,6 +31,9 @@ namespace NaxxramasHunterAmmo
         uint32_t standardMissing = 0;
         uint32_t premiumMissing = 0;
         bool needsSelection = false;
+        // Observed accessible stock after validated raid-quiver preparation only.
+        // Legacy dungeon results and refusals leave this zero.
+        uint32_t raidBackupStock = 0;
     };
 
     // Dormant review adapter; future caller must authenticate the current scope
