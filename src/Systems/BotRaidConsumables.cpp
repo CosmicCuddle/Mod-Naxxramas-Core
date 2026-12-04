@@ -359,6 +359,9 @@ namespace
         uint32 CachesAdded = 0;
         uint32 ReagentsAdded = 0;
         uint32 HunterAmmoAdded = 0;
+        uint32 HunterPremiumAdded = 0;
+        uint32 HunterStandardMissing = 0;
+        uint32 HunterPremiumMissing = 0;
         uint32 HunterAmmoSkipped = 0;
         uint32 HunterAmmoNeedsSelection = 0;
         uint32 PetBuffsSkipped = 0;
@@ -718,13 +721,15 @@ namespace
     void SupplyHunterAmmoForBot(
         Player* bot,
         uint32 effectiveLevel,
-        PreparationStats& stats)
+        PreparationStats& stats,
+        std::string_view raidProfile = {})
     {
         if (!bot || bot->getClass() != CLASS_HUNTER)
             return;
 
         NaxxramasHunterAmmo::Result const result =
-            NaxxramasHunterAmmo::TopUpHunterAmmo(bot, effectiveLevel);
+            NaxxramasHunterAmmo::TopUpHunterAmmo(
+                bot, effectiveLevel, raidProfile);
 
         using NaxxramasHunterAmmo::Status;
 
@@ -732,13 +737,16 @@ namespace
             result.status == Status::SkippedNotEligible)
             return;
 
+        stats.HunterStandardMissing += result.standardMissing;
+        stats.HunterPremiumMissing += result.premiumMissing;
+        if (result.needsSelection || result.status == Status::AddedVendorAmmoNeedsSelection)
+            ++stats.HunterAmmoNeedsSelection;
+
         if (result.added)
         {
             stats.ItemsAdded += result.added;
             stats.HunterAmmoAdded += result.added;
-
-            if (result.status == Status::AddedVendorAmmoNeedsSelection)
-                ++stats.HunterAmmoNeedsSelection;
+            stats.HunterPremiumAdded += result.premiumAdded;
             return;
         }
 
@@ -755,11 +763,37 @@ namespace
                     ? "not enough free inventory capacity for a complete ammo top-up"
                     : "ammo template, level, item source or native usability check failed");
         }
+        else if (result.status == Status::NoMatchingQuiver)
+        {
+            AddConsumableDebugMessage(stats,
+                bot->GetName() +
+                ": Raid ammunition skipped (no matching equipped quiver/ammo pouch).");
+        }
+        else if (result.status == Status::NoCompatibleRangedWeapon)
+        {
+            AddConsumableDebugMessage(stats,
+                bot->GetName() +
+                ": Hunter ammo skipped (no compatible, intact ranged weapon equipped).");
+        }
+        else if (result.status == Status::UnsupportedSelection)
+        {
+            // An existing selection may be a legitimately earned rare
+            // projectile (such as Doomshot), not a broken ranged weapon.
+            // Never swap, equip, or mint that selected item to hide a skip.
+            bool const hasSelectedAmmo =
+                bot->GetUInt32Value(PLAYER_AMMO_ID) != 0;
+
+            AddConsumableDebugMessage(stats,
+                bot->GetName() +
+                (hasSelectedAmmo
+                    ? ": Hunter ammo skipped (selected ammunition is outside the approved supply catalogue or level/weapon limits)."
+                    : ": Hunter ammo skipped (no level-eligible approved vendor ammunition available)."));
+        }
         else
         {
             AddConsumableDebugMessage(stats,
                 bot->GetName() +
-                ": Hunter ammo skipped (unsupported ranged weapon or selected ammunition).");
+                ": Hunter ammo skipped (unclassified preparation status).");
         }
     }
 
@@ -1638,7 +1672,7 @@ void PrepareManaUser(
 
         // A missing pet must NOT prevent the Hunter's ammunition top-up.
         SupplyHunterAmmoForBot(
-            bot, std::min<uint32>(bot->GetLevel(), 60), stats);
+            bot, std::min<uint32>(bot->GetLevel(), 60), stats, tracker.Profile);
 
         Pet* pet = bot->GetPet();
 
@@ -3744,10 +3778,24 @@ public:
                 stats.HunterAmmoAdded);
         }
 
+        if (stats.HunterPremiumAdded > 0)
+        {
+            handler->PSendSysMessage(
+                "{} premium ammunition item(s) supplied (included in Hunter ammo total).",
+                stats.HunterPremiumAdded);
+        }
+
+        if (stats.HunterStandardMissing || stats.HunterPremiumMissing)
+        {
+            handler->PSendSysMessage(
+                "Raid ammunition target shortfalls: {} standard, {} eligible premium pieces (capacity or native inventory limits).",
+                stats.HunterStandardMissing, stats.HunterPremiumMissing);
+        }
+
         if (stats.HunterAmmoNeedsSelection > 0)
         {
             handler->PSendSysMessage(
-                "{} Hunter(s) received basic vendor ammunition but had no selected ammo. They must select it manually before ranged attacks.",
+                "{} Hunter(s) received compatible vendor backup ammunition. Existing ammo selection was preserved; select the backup if the preferred ammo runs out.",
                 stats.HunterAmmoNeedsSelection);
         }
 
