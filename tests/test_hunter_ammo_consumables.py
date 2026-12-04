@@ -44,7 +44,7 @@ class HunterAmmoSafetyContract(unittest.TestCase):
         self.assertNotIn("void OnUpdate", PROVISION)
 
     def test_no_unapproved_equip_or_quest_minting(self):
-        for denied in ["SetAmmo(", "RemoveAmmo(", "EquipItem(", "bot->StoreNewItem(",
+        for denied in ["SetAmmo(", "RemoveAmmo(", "EquipItem(", "bot->DestroyItem(",
                        "CharacterDatabase.", "WorldDatabase.", "CastSpell(",
                        "AddActionExecutionListener(", "TeleportTo(", "LearnSpell("]:
             with self.subTest(denied=denied):
@@ -63,7 +63,7 @@ class HunterAmmoSafetyContract(unittest.TestCase):
             PROVISION,
         )
         self.assertIn("allowSelectedNonVendor", POLICY)
-        self.assertIn("!item.vendorFallback && !allowSelectedNonVendor", POLICY)
+        self.assertIn("(item.vendorFallback || allowSelectedNonVendor)", POLICY)
         self.assertIn("allowSelectedNonVendor);", PROVISION)
         self.assertIn("UnsupportedSelectedAmmo", POLICY)
 
@@ -85,6 +85,39 @@ class HunterAmmoSafetyContract(unittest.TestCase):
         self.assertIn("if (!needed)", PROVISION)
         self.assertIn("return current < target ? target - current : 0u;", POLICY)
         self.assertIn("delta < attempted ? delta : attempted", POLICY)
+
+    def test_raid_targets_and_scope_are_independent(self):
+        for flag in ("Raid.FillQuiver.Enabled", "Raid.AllowPremium"):
+            self.assertIn(f"NaxxramasCore.BotConsumables.HunterAmmo.{flag} = 0", CONFIG)
+        self.assertIn("RaidPremiumTarget = 600", POLICY)
+        self.assertIn("RaidStandardTarget = 2200", POLICY)
+        self.assertIn("MiniatureCannonBallsItemId = 13377", POLICY)
+        self.assertIn("IsVanillaRaidAmmoProfile(raidProfile, bot->GetMapId())", PROVISION)
+        self.assertIn("WorldBossProgressionAllowed(bot)", PROVISION)
+        self.assertIn("level != 60 || bot->GetLevel() != 60", PROVISION)
+        self.assertIn("stats, tracker.Profile);", COMMAND)
+        self.assertIn("PremiumEligible(policy, selected,", PROVISION)
+        self.assertIn("item->ItemLevel == policy.premiumItemLevel", PROVISION)
+        self.assertIn("item->ItemLevel <= 60", PROVISION)
+        self.assertIn("BAG_FAMILY_MASK_BULLETS", PROVISION)
+        self.assertIn("BAG_FAMILY_MASK_ARROWS", PROVISION)
+        self.assertIn("FillRaidAmmoSlots(bot, quiver, bagSlot, policy.premiumItem, RaidPremiumTarget)", PROVISION)
+        self.assertIn("FillRaidAmmoSlots(bot, quiver, bagSlot, policy.standardItem, RaidStandardTarget)", PROVISION)
+
+    def test_native_slot_destination_is_exact(self):
+        start = PROVISION.index("static uint32_t StoreAmmoInQuiverSlot(")
+        end = PROVISION.index("static bool RaidAmmoUsable(", start)
+        block = PROVISION[start:end]
+        self.assertIn("dest.size() != 1", block)
+        self.assertIn("dest.front().pos != ((static_cast<uint16>(bagSlot) << 8) | itemSlot)", block)
+        self.assertIn("dest.front().count != count", block)
+        self.assertIn("bot->StoreNewItem(dest, itemId, true)", block)
+        self.assertIn("ObservedAdded(before, after, count)", block)
+        self.assertEqual(PROVISION.count("bot->StoreNewItem("), 1)
+        self.assertIn("bot->GetItemCount(id, false), target,", PROVISION)
+        self.assertIn("QuiverSlotTarget(item->Stackable)", PROVISION)
+        self.assertIn("stats.HunterStandardMissing += result.standardMissing", COMMAND)
+        self.assertIn("stats.HunterPremiumMissing += result.premiumMissing", COMMAND)
 
     def test_pet_missing_does_not_block_ammunition(self):
         start = COMMAND.index("void PrepareHunter(")
