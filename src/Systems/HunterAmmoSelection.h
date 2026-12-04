@@ -2,6 +2,7 @@
 #define NAXXRAMAS_CORE_HUNTER_AMMO_SELECTION_H
 
 #include <cstdint>
+#include <string_view>
 
 // Research-only selection policy for an opt-in Bot Consumables feature.
 // The live C++ caller STILL validates item_template, ranged weapon durability,
@@ -94,6 +95,60 @@ namespace NaxxramasHunterAmmo
     constexpr uint32_t DoomshotRareAllocation = 200;
     constexpr uint32_t MoltenCoreQuiverSlotTarget = 200;
     constexpr uint32_t MoltenCoreQuiverSlotCount = 16;
+
+    // Independent owner-approved raid targets. Keep the legacy dungeon
+    // rare allocation above unchanged.
+    constexpr uint32_t RaidPremiumTarget = 600;
+    constexpr uint32_t RaidStandardTarget = 2200;
+    constexpr uint32_t MiniatureCannonBallsItemId = 13377;
+
+    struct RaidAmmo
+    {
+        uint32_t premiumItem;
+        uint32_t standardItem;
+        uint32_t subclass;
+        uint32_t premiumMinLevel;
+        uint32_t premiumItemLevel;
+    };
+
+    // Vanilla inherits one catalog for every currently supported encounter.
+    // The caller must independently validate the actual IP era and scope.
+    constexpr bool IsVanillaRaidAmmoProfile(std::string_view profile, uint32_t map)
+    {
+        return (profile == "mc" && map == 409) ||
+            (profile == "onyxia" && map == 249) ||
+            (profile == "bwl" && map == 469) ||
+            (profile == "zg" && map == 309) ||
+            (profile == "aq20" && map == 509) ||
+            (profile == "aq40" && map == 531) ||
+            (profile == "naxx" && map == 533) ||
+            (profile == "kazzak" && map == 0) ||
+            (profile == "azuregos" && map == 1);
+    }
+
+    constexpr RaidAmmo VanillaRaidAmmo(uint32_t weaponSubclass)
+    {
+        return ProjectileForWeapon(weaponSubclass) == 2
+            ? RaidAmmo{DoomshotItemId, 11285, 2, 54, 59}
+            : ProjectileForWeapon(weaponSubclass) == 3
+                ? RaidAmmo{MiniatureCannonBallsItemId, 11284, 3, 56, 61}
+                : RaidAmmo{};
+    }
+
+    constexpr bool PremiumEligible(RaidAmmo ammo, uint32_t selected,
+        uint32_t owned, uint32_t level, bool optIn)
+    {
+        return optIn && ammo.premiumItem && selected == ammo.premiumItem &&
+            owned > 0 && level >= ammo.premiumMinLevel && level <= 60;
+    }
+
+    constexpr uint32_t RaidSlotShortfall(uint32_t owned, uint32_t target,
+        uint32_t inSlot, uint32_t slotLimit)
+    {
+        uint32_t remaining = Shortfall(owned, target);
+        uint32_t capacity = Shortfall(inSlot, slotLimit);
+        return remaining < capacity ? remaining : capacity;
+    }
 
     // A true quiver layout is counted per slot, not inferred from inventory
     // total. The item_template stack size may be smaller than 200.
