@@ -392,3 +392,10 @@ NaxxramasCore.Playerbots.GolemaggActionAudit.Enabled = 0
 # Default: "" (no bots are sampled)
 NaxxramasCore.Playerbots.GolemaggActionAudit.AllowedBotName = ""
 
+
+# Experimental Vanilla world boss preparation (Lord Kazzak / Azuregos).
+# Default OFF until native and gameplay acceptance is complete. Requires compatible IP,
+# level 60, raid leadership, correct visible living boss, and nearby eligible raid bots.
+# Initial outdoor policy: no automatic aura reapplications; existing buffs expire naturally.
+# Do not enable on production until the release is approved.
+NaxxramasCore.BotConsumables.WorldBoss.Enabled = 0
