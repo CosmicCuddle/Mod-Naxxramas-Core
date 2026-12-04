@@ -3865,6 +3865,16 @@ public:
             return true;
         }
 
+        // Validate the encounter-specific potion before resetting tracking or
+        // distributing any generic package. A missing/invalid world-data row
+        // must not yield a misleading successful world boss preparation.
+        if (!IsItemUsableAtLevel(profile.Preparation.ProtectionItem, 60) ||
+            !GetItemUseSpell(profile.Preparation.ProtectionItem))
+        {
+            handler->PSendSysMessage("[Bot Consumables] {} protection item is missing, above level 60, or has no on-use spell. Nothing granted.", profile.Preparation.Label);
+            return true;
+        }
+
         PlayerbotMgr* manager = GetManager(handler, master);
         if (!manager)
             return false;
