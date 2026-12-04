@@ -13,12 +13,12 @@ int main()
         for (unsigned map : {0u, 1u, 249u, 409u})
         for (unsigned zone : {4u, 16u, 12u})
         for (unsigned entry : {12397u, 6109u, 0u})
-        for (unsigned level : {0u, 49u, 50u, 60u, 61u, 80u})
+        for (unsigned level : {0u, 49u, 50u, 59u, 60u, 61u, 80u})
         for (unsigned flags = 0; flags < 128; ++flags)
         {
             Scope scope{map, zone, level, entry, bool(flags & 1), bool(flags & 2),
                 bool(flags & 4), bool(flags & 8), bool(flags & 16), bool(flags & 32), bool(flags & 64)};
-            bool expected = flags == 127 && (level == 50 || level == 60) &&
+            bool expected = flags == 127 && level == 60 &&
                 ((profile.Preparation.Command == "kazzak" && map == 0 && zone == 4 && entry == 12397) ||
                  (profile.Preparation.Command == "azuregos" && map == 1 && zone == 16 && entry == 6109));
             bool actual = CanPrepare(profile, scope);
@@ -26,6 +26,6 @@ int main()
             ++cases;
             admitted += actual;
         }
-    assert(admitted == 4);
+    assert(admitted == 2);
     std::cout << cases << " scope cases passed; " << admitted << " admitted\n";
 }
