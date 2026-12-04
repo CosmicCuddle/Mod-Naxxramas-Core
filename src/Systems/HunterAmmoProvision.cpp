@@ -8,6 +8,7 @@
  */
 #include "HunterAmmoProvision.h"
 #include "HunterAmmoSelection.h"
+#include "WorldBossIpGate.h"
 
 #include "Bag.h"
 #include "Config.h"
@@ -53,137 +54,109 @@ namespace NaxxramasHunterAmmo
         return added;
     }
 
-    // Explicitly MC-only and default OFF. Restrict to a real equipped
-    // 16-slot quiver or ammo pouch and to actual item_template stack sizes.
-    // Existing items (including non-catalogue arrows) are never removed.
-    static Result FillMoltenCoreQuiver(Player* bot, uint32_t level,
-                                      uint32_t selected, uint32_t weaponSubclass,
-                                      Selection chosen,
-                                      ItemTemplate const* vendorTemplate)
+    // Native item-template validation. The only item-level-61 exception
+    // is the explicitly identified Vanilla premium bullet, not a wider era cap.
+    static bool RaidAmmoUsable(Player* bot, uint32_t id, RaidAmmo policy,
+                              bool premium, uint32_t level)
     {
-        uint32_t const wanted = ProjectileForWeapon(weaponSubclass);
-        if (!wanted)
+        if (!id || id != (premium ? policy.premiumItem : policy.standardItem))
+            return false;
+        ItemTemplate const* item = sObjectMgr->GetItemTemplate(id);
+        return item && item->Class == ITEM_CLASS_PROJECTILE &&
+            item->SubClass == policy.subclass && item->InventoryType == INVTYPE_AMMO &&
+            item->RequiredLevel <= level && item->Stackable > 0 &&
+            (premium ? (item->Quality == ITEM_QUALITY_RARE &&
+                        item->ItemLevel == policy.premiumItemLevel &&
+                        level >= policy.premiumMinLevel)
+                     : (item->Quality <= ITEM_QUALITY_UNCOMMON && item->ItemLevel <= 60)) &&
+            (item->BagFamily & (policy.subclass == 2 ? BAG_FAMILY_MASK_ARROWS : BAG_FAMILY_MASK_BULLETS)) &&
+            bot->CheckAmmoCompatibility(item) && bot->CanUseAmmo(id) == EQUIP_ERR_OK;
+    }
+
+    // Fill existing matching stacks first, then empty slots. Count the
+    // character's entire accessible inventory before every grant. Never
+    // move items or spill a slot-targeted grant into another bag.
+    static uint32_t FillRaidAmmoSlots(Player* bot, Bag* quiver, uint8 bagSlot,
+                                    uint32_t id, uint32_t target)
+    {
+        ItemTemplate const* item = sObjectMgr->GetItemTemplate(id);
+        if (!item || !target)
+            return 0;
+        uint32_t const limit = QuiverSlotTarget(item->Stackable);
+        if (item->MaxCount > 0)
+            target = std::min<uint32_t>(target, static_cast<uint32_t>(item->MaxCount));
+
+        uint32_t added = 0;
+        for (bool emptyPass : {false, true})
+        {
+            for (uint8 slot = 0; slot < quiver->GetBagSize(); ++slot)
+            {
+                Item* existing = bot->GetItemByPos(bagSlot, slot);
+                if ((existing == nullptr) != emptyPass ||
+                    (existing && existing->GetEntry() != id))
+                    continue;
+                uint32_t const count = RaidSlotShortfall(
+                    bot->GetItemCount(id, false), target,
+                    existing ? existing->GetCount() : 0u, limit);
+                if (count)
+                    added += StoreAmmoInQuiverSlot(bot, bagSlot, slot, id, count);
+            }
+        }
+        return added;
+    }
+
+    static Result FillVanillaRaidQuiver(Player* bot, uint32_t level,
+                                       uint32_t selected, uint32_t weaponSubclass)
+    {
+        RaidAmmo const policy = VanillaRaidAmmo(weaponSubclass);
+        if (!policy.standardItem)
             return {0, 0, Status::NoCompatibleRangedWeapon};
+        if (!RaidAmmoUsable(bot, policy.standardItem, policy, false, level))
+            return {0, policy.standardItem, Status::ItemRejected};
 
         Bag* quiver = nullptr;
-        uint8 quiverPos = NULL_BAG;
-        for (uint8 slot = INVENTORY_SLOT_BAG_START;
-             slot < INVENTORY_SLOT_BAG_END; ++slot)
+        uint8 bagSlot = NULL_BAG;
+        for (uint8 slot = INVENTORY_SLOT_BAG_START; slot < INVENTORY_SLOT_BAG_END; ++slot)
         {
-            Bag* equipped = bot->GetBagByPos(slot);
-            ItemTemplate const* bagTemplate =
-                equipped ? equipped->GetTemplate() : nullptr;
-            if (!bagTemplate ||
-                bagTemplate->Class != ITEM_CLASS_QUIVER ||
-                bagTemplate->SubClass !=
-                    (wanted == 2 ? ITEM_SUBCLASS_QUIVER
-                                 : ITEM_SUBCLASS_AMMO_POUCH) ||
-                equipped->GetBagSize() != MoltenCoreQuiverSlotCount)
+            Bag* candidate = bot->GetBagByPos(slot);
+            ItemTemplate const* item = candidate ? candidate->GetTemplate() : nullptr;
+            if (!item || item->Class != ITEM_CLASS_QUIVER ||
+                item->SubClass != (policy.subclass == 2 ? ITEM_SUBCLASS_QUIVER : ITEM_SUBCLASS_AMMO_POUCH) ||
+                !candidate->GetBagSize())
                 continue;
-            quiver = equipped;
-            quiverPos = slot;
-            break;
+            if (!quiver || candidate->GetBagSize() > quiver->GetBagSize())
+            {
+                quiver = candidate;
+                bagSlot = slot;
+            }
         }
-
-        // If there is no matching 16-slot quiver, do not grant several
-        // thousand free projectiles through ordinary inventory bags.
         if (!quiver)
-            return {0, chosen.itemId, Status::NoMatchingQuiver};
+            return {0, policy.standardItem, Status::NoMatchingQuiver};
 
-        uint32_t const fallbackSlotTarget =
-            QuiverSlotTarget(vendorTemplate->Stackable);
-        if (!fallbackSlotTarget)
-            return {0, chosen.itemId, Status::ItemRejected};
+        bool const permitPremium = sConfigMgr->GetOption<bool>(
+            "NaxxramasCore.BotConsumables.HunterAmmo.Raid.AllowPremium", false);
+        bool const eligible = PremiumEligible(policy, selected,
+            bot->GetItemCount(policy.premiumItem, false), level, permitPremium) &&
+            RaidAmmoUsable(bot, policy.premiumItem, policy, true, level);
+        uint32_t const premiumAdded = eligible ?
+            FillRaidAmmoSlots(bot, quiver, bagSlot, policy.premiumItem, RaidPremiumTarget) : 0u;
+        uint32_t const standardAdded =
+            FillRaidAmmoSlots(bot, quiver, bagSlot, policy.standardItem, RaidStandardTarget);
 
-        uint32_t rareAdded = 0;
-        uint32_t vendorAdded = 0;
-        bool const allowRare = sConfigMgr->GetOption<bool>(
-            "NaxxramasCore.BotConsumables.HunterAmmo.AllowOneDoomshotAllocation",
-            false);
-        uint32_t const beforeRare = bot->GetItemCount(DoomshotItemId, false);
-        uint32_t rareTarget = DoomshotAllocationTarget(
-            MoltenCoreQuiverSlotCount * MoltenCoreQuiverSlotTarget,
-            selected, weaponSubclass, level, beforeRare, allowRare);
-
-        ItemTemplate const* rareTemplate =
-            rareTarget ? sObjectMgr->GetItemTemplate(DoomshotItemId) : nullptr;
-        if (!rareTemplate ||
-            rareTemplate->Class != ITEM_CLASS_PROJECTILE ||
-            rareTemplate->SubClass != wanted ||
-            rareTemplate->InventoryType != INVTYPE_AMMO ||
-            rareTemplate->RequiredLevel > level ||
-            rareTemplate->ItemLevel > 60 ||
-            rareTemplate->Quality != ITEM_QUALITY_RARE ||
-            !(rareTemplate->BagFamily & BAG_FAMILY_MASK_ARROWS) ||
-            !bot->CheckAmmoCompatibility(rareTemplate) ||
-            bot->CanUseAmmo(DoomshotItemId) != EQUIP_ERR_OK)
-            rareTarget = 0;
-        else
-            rareTarget = std::min<uint32_t>(
-                rareTarget, QuiverSlotTarget(rareTemplate->Stackable));
-
-        // A single rare quiver slot, with an absolute character-wide
-        // cap of 200 Doomshot. Do not create Doomshot if none existed.
-        if (rareTarget && beforeRare < rareTarget)
-        {
-            uint32_t const shortfall = Shortfall(beforeRare, rareTarget);
-            for (uint8 i = 0; i < quiver->GetBagSize(); ++i)
-            {
-                Item* slotItem = bot->GetItemByPos(quiverPos, i);
-                if (slotItem && slotItem->GetEntry() != DoomshotItemId)
-                    continue;
-                uint32_t const inSlot = slotItem ? slotItem->GetCount() : 0;
-                uint32_t const amount = std::min<uint32_t>(
-                    shortfall, Shortfall(inSlot, rareTarget));
-                rareAdded = StoreAmmoInQuiverSlot(
-                    bot, quiverPos, i, DoomshotItemId, amount);
-                if (rareAdded)
-                    break;
-            }
-        }
-
-        // If the bot has a full Doomshot allocation outside the quiver,
-        // never copy or move it. Instead reserve one empty quiver slot so
-        // that legitimate stack can later be placed there by the owner/bot.
-        bool rarePresentInQuiver = false;
-        for (uint8 i = 0; i < quiver->GetBagSize(); ++i)
-        {
-            Item* slotItem = bot->GetItemByPos(quiverPos, i);
-            if (slotItem && slotItem->GetEntry() == DoomshotItemId)
-                rarePresentInQuiver = true;
-        }
-        bool reserveEmptyForOwnedRare = rareTarget && !rarePresentInQuiver;
-        // Fill compatible vendor arrows/bullets into existing matching
-        // stacks and remaining empty quiver slots. Keep unusual items as-is.
-        for (uint8 i = 0; i < quiver->GetBagSize(); ++i)
-        {
-            Item* slotItem = bot->GetItemByPos(quiverPos, i);
-            if (slotItem && slotItem->GetEntry() != chosen.itemId)
-                continue;
-            if (!slotItem && reserveEmptyForOwnedRare)
-            {
-                reserveEmptyForOwnedRare = false;
-                continue;
-            }
-            uint32_t const current = slotItem ? slotItem->GetCount() : 0;
-            uint32_t const toAdd = Shortfall(current, fallbackSlotTarget);
-            vendorAdded += StoreAmmoInQuiverSlot(
-                bot, quiverPos, i, chosen.itemId, toAdd);
-        }
-
-        uint32_t const totalAdded = vendorAdded + rareAdded;
-        if (!totalAdded)
-            return {0, chosen.itemId, Status::AlreadySupplied};
-
-        return {totalAdded, chosen.itemId,
-                vendorAdded && chosen.decision == Decision::VendorFallback
-                    ? Status::AddedVendorAmmoNeedsSelection
-                    : Status::AddedSelectedAmmo,
-                rareAdded};
+        uint32_t const standardMissing = Shortfall(bot->GetItemCount(policy.standardItem, false), RaidStandardTarget);
+        uint32_t const premiumMissing = eligible ?
+            Shortfall(bot->GetItemCount(policy.premiumItem, false), RaidPremiumTarget) : 0u;
+        bool const needsSelection = selected != policy.standardItem &&
+            bot->GetItemCount(policy.standardItem, false) > 0;
+        uint32_t const added = premiumAdded + standardAdded;
+        return {added, policy.standardItem,
+                added ? (needsSelection ? Status::AddedVendorAmmoNeedsSelection : Status::AddedSelectedAmmo)
+                      : (standardMissing || premiumMissing ? Status::NoBagSpace : Status::AlreadySupplied),
+                premiumAdded, standardMissing, premiumMissing, needsSelection};
     }
 
     Result TopUpHunterAmmo(Player* bot, uint32_t effectiveLevel,
-                           bool moltenCoreProfile)
+                           std::string_view raidProfile)
     {
         // The user must explicitly enable this separately from ordinary
         // consumable auras; never grant on module install or login.
@@ -216,6 +189,24 @@ namespace NaxxramasHunterAmmo
             std::min<uint32_t>(bot->GetLevel(), effectiveLevel), 60);
 
         uint32_t const selected = bot->GetUInt32Value(PLAYER_AMMO_ID);
+
+        // Tier-wide quantities are opt-in and only reached by the existing
+        // scoped raid command. Do not silently downgrade to the dungeon
+        // grant path when a raid profile is invalid or IP cannot be verified.
+        bool const raidMode = !raidProfile.empty() &&
+            (sConfigMgr->GetOption<bool>(
+                "NaxxramasCore.BotConsumables.HunterAmmo.Raid.FillQuiver.Enabled", false) ||
+             (raidProfile == "mc" && sConfigMgr->GetOption<bool>(
+                "NaxxramasCore.BotConsumables.HunterAmmo.MoltenCore.FillQuiver.Enabled", false)));
+        if (raidMode)
+        {
+            if (!IsVanillaRaidAmmoProfile(raidProfile, bot->GetMapId()) ||
+                level != 60 || bot->GetLevel() != 60 ||
+                !NaxxramasWorldBossConsumables::WorldBossProgressionAllowed(bot))
+                return {0, 0, Status::SkippedNotEligible};
+            return FillVanillaRaidQuiver(bot, level, selected, weaponTemplate->SubClass);
+        }
+
         // Non-vendor selected ammo can represent earned quest or crafted
         // supplies. Selected status alone does NOT grant infinite free ammo.
         // This second explicit opt-in is independent from overall enablement.
@@ -244,44 +235,6 @@ namespace NaxxramasHunterAmmo
             bot->CanUseAmmo(chosen.itemId) != EQUIP_ERR_OK)
         {
             return {0, chosen.itemId, Status::ItemRejected};
-        }
-
-        // A separate MC owner option may fill one *equipped* 16-slot
-        // quiver in 200-arrow allotments; never use this in dungeons.
-        // It does not change the original 600-arrow preparation elsewhere.
-        bool const quiverMode = moltenCoreProfile &&
-            bot->GetMapId() == 409 &&
-            sConfigMgr->GetOption<bool>(
-                "NaxxramasCore.BotConsumables.HunterAmmo.MoltenCore.FillQuiver.Enabled",
-                false);
-        if (quiverMode)
-        {
-            // Even when another independent flag permits selected Thorium,
-            // the 16-slot quiver mode must NEVER multiply that nonvendor
-            // item into thousands of free projectiles. Prefer the selected
-            // vendor ammunition, otherwise the legal vendor fallback.
-            Selection quiverChoice = chosen;
-            if (!IsApprovedVendorAmmo(quiverChoice.itemId))
-                quiverChoice = ChooseAmmo(
-                    weaponTemplate->SubClass, 0, level);
-
-            ItemTemplate const* quiverAmmo =
-                sObjectMgr->GetItemTemplate(quiverChoice.itemId);
-            if (!quiverChoice.itemId || !quiverAmmo ||
-                quiverAmmo->Class != ITEM_CLASS_PROJECTILE ||
-                quiverAmmo->SubClass != quiverChoice.projectileSubclass ||
-                quiverAmmo->InventoryType != INVTYPE_AMMO ||
-                quiverAmmo->RequiredLevel > level ||
-                quiverAmmo->ItemLevel > 60 ||
-                quiverAmmo->Quality > ITEM_QUALITY_UNCOMMON ||
-                QuiverSlotTarget(quiverAmmo->Stackable) == 0 ||
-                !bot->CheckAmmoCompatibility(quiverAmmo) ||
-                bot->CanUseAmmo(quiverChoice.itemId) != EQUIP_ERR_OK)
-                return {0, quiverChoice.itemId, Status::ItemRejected};
-
-            return FillMoltenCoreQuiver(
-                bot, level, selected, weaponTemplate->SubClass,
-                quiverChoice, quiverAmmo);
         }
 
         uint32_t const totalTarget = TargetCount(
