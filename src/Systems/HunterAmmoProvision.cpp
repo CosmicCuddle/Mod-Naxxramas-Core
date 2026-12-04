@@ -12,6 +12,9 @@
 
 #include "Bag.h"
 #include "Config.h"
+#include "Group.h"
+#include "Map.h"
+#include "WorldSession.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "ObjectMgr.h"
@@ -156,8 +159,35 @@ namespace NaxxramasHunterAmmo
                 premiumAdded, standardMissing, premiumMissing, needsSelection, standardStock};
     }
 
-    bool TrySelectRaidBackupAmmo(Player* bot, std::string_view raidProfile,
-                                 uint32_t preparedStandardId, bool currentScopeValidated)
+    bool RaidAmmoOwnerMatches(Player* owner, Player* bot, ObjectGuid const& preparedWeapon,
+                             ObjectGuid const& preparedGroup, uint32_t preparedInstance)
+    {
+        if (!owner || !bot || owner == bot || !IsRealPlayer(owner) ||
+            !owner->IsInWorld() || !owner->IsAlive() || owner->IsBeingTeleported() ||
+            owner->IsDuringRemoveFromWorld() || !owner->GetSession() ||
+            owner->GetSession()->IsLoggingOut() || owner->GetSession()->GetPlayer() != owner ||
+            !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() ||
+            bot->IsDuringRemoveFromWorld() || !bot->GetSession() ||
+            bot->GetSession()->IsLoggingOut() || bot->GetSession()->GetPlayer() != bot ||
+            !owner->GetMap() || bot->GetMap() != owner->GetMap() ||
+            owner->GetMap()->GetInstanceId() != preparedInstance || preparedWeapon.IsEmpty())
+            return false;
+        Group* group = owner->GetGroup();
+        if (bot->GetGroup() != group || (group ? group->GetGUID() : ObjectGuid::Empty) != preparedGroup)
+            return false;
+        PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot);
+        PlayerbotMgr* manager = PlayerbotsMgr::instance().GetPlayerbotMgr(owner);
+        if (!ai || !ai->IsAltBot() || ai->GetMaster() != owner || !manager ||
+            manager->GetMaster() != owner || manager->GetPlayerBot(bot->GetGUID()) != bot)
+            return false;
+        Item* weapon = bot->GetWeaponForAttack(RANGED_ATTACK, true);
+        return weapon && !weapon->IsBroken() && weapon->GetGUID() == preparedWeapon;
+    }
+
+    bool TrySelectRaidBackupAmmo(Player* owner, Player* bot, std::string_view raidProfile,
+                                 uint32_t preparedStandardId, ObjectGuid const& preparedWeapon,
+                                 ObjectGuid const& preparedGroup, uint32_t preparedInstance,
+                                 bool currentScopeValidated)
     {
         // A fresh, authenticated preparation scope is supplied by the future caller.
         // Never run this as a global login, inventory or per-player refill hook.
@@ -169,7 +199,7 @@ namespace NaxxramasHunterAmmo
             "NaxxramasCore.BotConsumables.HunterAmmo.Raid.FillQuiver.Enabled", false) ||
             (raidProfile == "mc" && sConfigMgr->GetOption<bool>(
                 "NaxxramasCore.BotConsumables.HunterAmmo.MoltenCore.FillQuiver.Enabled", false));
-        if (!raidMode || !bot || !bot->IsInWorld() || !bot->IsAlive() ||
+        if (!raidMode || !RaidAmmoOwnerMatches(owner, bot, preparedWeapon, preparedGroup, preparedInstance) ||
             bot->getClass() != CLASS_HUNTER || bot->GetLevel() != 60 ||
             !IsVanillaRaidAmmoProfile(raidProfile, bot->GetMapId()) ||
             !NaxxramasWorldBossConsumables::WorldBossProgressionAllowed(bot))
