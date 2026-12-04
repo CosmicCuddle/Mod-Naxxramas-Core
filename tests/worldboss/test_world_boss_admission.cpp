@@ -54,7 +54,7 @@ int main()
         Actor base{&map, profile.Preparation.MapId, profile.ZoneId, 60, profile.CreatureEntry};
         Player leader{base, &raid}, member{base, &raid}; Actor boss = base;
         auto check = [&](bool expected) { assert(CanPrepareMember(profile, &leader, &member, &boss, true, true) == expected); ++cases; };
-        check(true); member.level = 49; check(false); member.level = 50; check(true);
+        check(true); member.level = 49; check(false); member.level = 50; check(false); member.level = 59; check(false); member.level = 60; check(true);
         leader.level = 61; check(false); leader.level = 60; member.zone = 999; check(false);
         member.zone = profile.ZoneId; boss.zone = 999; check(false); boss.zone = profile.ZoneId;
         member.mapId = 249; check(false); member.mapId = profile.Preparation.MapId;
