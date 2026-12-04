@@ -26,7 +26,10 @@ All seven implemented Vanilla instance raid profiles (mc, onyxia, bwl, zg, aq20,
 - Validate every native destination and observed stored count. No spill into unrelated inventory in quiver mode.
 - Verify native selection/switching when preferred ammo is exhausted; inventory-only grants do not prove shots work.
 - Test bows, crossbows, guns, wrong ammo, no selection, existing rare inventory, empty/full/mixed quivers, missing templates, wrong level/era, duplicate calls, pet absent, disabled options, all raid profiles and prior dungeon behavior. Verify independent shortfalls for 600/2,200, mixed existing stacks, over-target stock, no premium eligibility, smaller containers and repeated preparations.
-- The recovered code is initial MC-only quiver logic, not the completed tier-wide implementation. Do not merge or enable until composition, native compilation and runtime acceptance.
+- The combined draft now implements the initial nine-encounter Vanilla mode (seven instance raids, Kazzak, Azuregos). Future Emerald Dragons and later expansions are not implemented.
+- Configuration: HunterAmmo.Enabled, HunterAmmo.Raid.FillQuiver.Enabled, and HunterAmmo.Raid.AllowPremium are independently default OFF. The historical MC-only option aliases the new raid quantities for MC. The historical dungeon rare allocation remains 200 with its separate permission, not the raid 600 target.
+- Existing Playerbots FindAmmo and equip actions are reused; automatic selection after depletion is an acceptance test, not a new Naxx ammo-switching implementation. Do not claim automatic switching merely from possession of backup ammo.
+- Do not merge or enable until composition, native compilation and runtime acceptance.
 
 References:
 - https://classicdb.ch/?item=12654
