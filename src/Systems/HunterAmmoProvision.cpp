@@ -143,7 +143,8 @@ namespace NaxxramasHunterAmmo
         uint32_t const standardAdded =
             FillRaidAmmoSlots(bot, quiver, bagSlot, policy.standardItem, RaidStandardTarget);
 
-        uint32_t const standardMissing = Shortfall(bot->GetItemCount(policy.standardItem, false), RaidStandardTarget);
+        uint32_t const standardStock = bot->GetItemCount(policy.standardItem, false);
+        uint32_t const standardMissing = Shortfall(standardStock, RaidStandardTarget);
         uint32_t const premiumMissing = eligible ?
             Shortfall(bot->GetItemCount(policy.premiumItem, false), RaidPremiumTarget) : 0u;
         bool const needsSelection = selected != policy.standardItem &&
@@ -152,7 +153,7 @@ namespace NaxxramasHunterAmmo
         return {added, policy.standardItem,
                 added ? (needsSelection ? Status::AddedVendorAmmoNeedsSelection : Status::AddedSelectedAmmo)
                       : (standardMissing || premiumMissing ? Status::NoBagSpace : Status::AlreadySupplied),
-                premiumAdded, standardMissing, premiumMissing, needsSelection};
+                premiumAdded, standardMissing, premiumMissing, needsSelection, standardStock};
     }
 
     bool TrySelectRaidBackupAmmo(Player* bot, std::string_view raidProfile,
