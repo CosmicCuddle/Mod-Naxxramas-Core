@@ -5,6 +5,7 @@
 #include <string_view>
 
 class Player;
+class ObjectGuid;
 
 namespace NaxxramasHunterAmmo
 {
@@ -39,8 +40,10 @@ namespace NaxxramasHunterAmmo
     // Dormant review adapter; future caller must authenticate the current scope
     // and serialize inventory/selection reads and mutation on the native owner context.
     // Returns true only when existing standard ammo is successfully selected.
-    bool TrySelectRaidBackupAmmo(Player* bot, std::string_view raidProfile,
-                                 uint32_t preparedStandardId, bool currentScopeValidated);
+    bool TrySelectRaidBackupAmmo(Player* owner, Player* bot, std::string_view raidProfile,
+                                 uint32_t preparedStandardId, ObjectGuid const& preparedWeapon,
+                                 ObjectGuid const& preparedGroup, uint32_t preparedInstance,
+                                 bool currentScopeValidated);
 
     // Only called by the already authenticated, cooldown-limited
     // Bot Consumables preparation command. NEVER a per-tick refill.
