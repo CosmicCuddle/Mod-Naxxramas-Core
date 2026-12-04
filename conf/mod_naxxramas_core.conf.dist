@@ -342,8 +342,8 @@ NaxxramasCore.BotConsumables.HunterAmmo.Enabled = 0
 # Independent provenance gate for already-selected quest-exchanged / crafted
 # Thorium Headed Arrows (18042) and Thorium Shells (15997). Merely possessing
 # or selecting them does not grant permission to duplicate earned supplies.
-# With this OFF, selected non-vendor ammo remains untouched and no vendor
-# substitute is silently selected or provided. Separate Doomshot exception
+# With this OFF, selected non-vendor ammo remains untouched; a compatible
+# vendor backup may be supplied to bags, but is never silently selected. Separate Doomshot exception
 # below does not enable extra Thorium or other rare ammunition.
 # Default: 0 (OFF)
 NaxxramasCore.BotConsumables.HunterAmmo.AllowSelectedNonVendor = 0
@@ -367,6 +367,13 @@ NaxxramasCore.BotConsumables.HunterAmmo.AllowOneDoomshotAllocation = 0
 # Strictly clamped to 1..1000. Never grants more than the shortfall.
 # Default: 600
 NaxxramasCore.BotConsumables.HunterAmmo.TargetCount = 600
+
+# Initial MC-only quiver mode recovered from PR #290. Requires a matching
+# equipped 16-slot quiver/ammo pouch; never fill ordinary bags in this mode.
+# Each slot has a maximum 200-piece logical allowance, subject to native
+# inventory capacity and the actual stack size. Other raid tiers require
+# separately reviewed progression-aware integration. Default OFF.
+NaxxramasCore.BotConsumables.HunterAmmo.MoltenCore.FillQuiver.Enabled = 0
 
 #####################################
 # Quest Loot Protection (temporary)
