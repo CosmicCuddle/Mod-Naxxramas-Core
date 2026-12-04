@@ -48,7 +48,7 @@ namespace NaxxramasWorldBossConsumables
     {
         return scope.MapId == profile.Preparation.MapId &&
             scope.ZoneId == profile.ZoneId && scope.BossEntry == profile.CreatureEntry &&
-            scope.Level >= 50 && scope.Level <= 60 && scope.OutdoorMap && scope.InRaid &&
+            scope.Level == 60 && scope.OutdoorMap && scope.InRaid &&
             scope.SameGroup && scope.SamePhaseAndMap && scope.BossAlive &&
             scope.WithinEncounterRange && scope.ProgressionAllowed;
     }
