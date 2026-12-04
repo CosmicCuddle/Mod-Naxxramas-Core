@@ -3013,6 +3013,32 @@ void PrepareManaUser(
 #endif
     }
 
+    // Mirror the established raid dispatcher without executing common supplies.
+    // Unsupported classes must not count as prepared, reset the tracker, or
+    // receive partial packages from the outdoor command.
+    bool WorldBossClassSupported(Player* bot)
+    {
+        if (!bot)
+            return false;
+
+        switch (bot->getClass())
+        {
+            case CLASS_WARRIOR:
+            case CLASS_HUNTER:
+            case CLASS_ROGUE:
+            case CLASS_PRIEST:
+            case CLASS_SHAMAN:
+            case CLASS_MAGE:
+            case CLASS_WARLOCK:
+            case CLASS_DRUID:
+                return true;
+            case CLASS_PALADIN:
+                return AiFactory::GetPlayerSpecTab(bot) != PALADIN_TAB_PROTECTION;
+            default:
+                return false;
+        }
+    }
+
     bool WorldBossPreparationEnabled()
     {
         // Draft rollout remains disabled until native tests and outdoor
@@ -3845,6 +3871,7 @@ public:
 
         std::vector<Player*> eligible;
         uint32 excluded = 0;
+        uint32 unsupported = 0;
         auto inspect = [&](Player* bot)
         {
             if (!bot || bot == master || bot->GetGroup() != master->GetGroup())
@@ -3852,6 +3879,11 @@ public:
             if (!CanPrepareMember(profile, master, bot, boss, leaderEligible, WorldBossProgressionAllowed(bot)))
             {
                 ++excluded;
+                return;
+            }
+            if (!WorldBossClassSupported(bot))
+            {
+                ++unsupported;
                 return;
             }
             eligible.push_back(bot);
@@ -3868,13 +3900,13 @@ public:
 
         if (preview)
         {
-            handler->PSendSysMessage("[Bot Consumables] {} preview: {} bots pass encounter scope; {} grouped bots excluded. Class packages and inventory capacity not yet evaluated. Nothing granted.", profile.Preparation.Label, eligible.size(), excluded);
+            handler->PSendSysMessage("[Bot Consumables] {} preview: {} eligible bots; {} grouped bots outside encounter scope; {} unsupported class/spec. Inventory capacity not evaluated. Nothing granted.", profile.Preparation.Label, eligible.size(), excluded, unsupported);
             return true;
         }
 
         if (eligible.empty())
         {
-            handler->SendSysMessage("[Bot Consumables] No bots pass world boss encounter scope. Nothing granted.");
+            handler->SendSysMessage("[Bot Consumables] No supported bots pass world boss encounter scope. Nothing granted.");
             return true;
         }
 
@@ -3885,11 +3917,13 @@ public:
 
         PreparationStats stats;
         stats.DebugEnabled = debugMode;
+        stats.UnsupportedBots = unsupported;
         for (Player* bot : eligible)
         {
             Creature* currentBoss = master->GetMap() ? master->GetMap()->GetCreature(tracker.WorldBossGuid) : nullptr;
             if (!master->GetGroup() || master->GetGroup()->GetGUID() != tracker.WorldBossGroupGuid ||
                 master->GetGroup()->GetLeaderGUID() != master->GetGUID() ||
+                !WorldBossClassSupported(bot) ||
                 !CanPrepareMember(profile, master, bot, currentBoss,
                     WorldBossProgressionAllowed(master), WorldBossProgressionAllowed(bot)))
                 continue;
