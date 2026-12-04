@@ -30,6 +30,13 @@
 #include "GameTime.h"
 #include "GreaterFireProtectionOneShot.h"
 #include "VanillaRaidConsumableProfiles.h"
+#include "WorldBossConsumableAdmission.h"
+#include "Creature.h"
+
+// Optional until the native build confirms this IP dependency is available.
+#if __has_include("IndividualProgression.h")
+#include "IndividualProgression.h"
+#endif
 #include "Group.h"
 #include "HunterAmmoProvision.h"
 #include "Item.h"
@@ -3576,6 +3583,8 @@ public:
         handler->SendSysMessage(
             ".bot consumables mc | onyxia | bwl | zg | aq20 | aq40 | naxx");
         handler->SendSysMessage(
+            ".bot consumables preview kazzak | preview azuregos (read-only)");
+        handler->SendSysMessage(
             ".bot consumables status | clear");
         handler->SendSysMessage(
             ".bot consumables debug <profile>  (one preparation only)");
@@ -3744,6 +3753,74 @@ public:
         }
 
         return manager;
+    }
+
+    // Read-only preflight: never reset a tracker, apply an aura, grant an item,
+    // or start/reset a cooldown. The final preparation path will reuse this
+    // admission boundary after encounter-scoped cleanup is implemented.
+    static bool HandleWorldBossPreview(
+        ChatHandler* handler,
+        NaxxramasWorldBossConsumables::WorldBossProfile const& profile)
+    {
+        Player* master = handler->GetSession()->GetPlayer();
+        if (!master || !master->IsInWorld() || !master->IsAlive())
+            return false;
+
+#if defined(COSMIC_IP_PAID_EXPANSION_API_VERSION)
+        auto vanillaEligible = [](Player* player)
+        {
+            return player && player->IsInWorld() && sIndividualProgression->enabled &&
+                sIndividualProgression->GetEffectiveProgression(player) < PROGRESSION_PRE_TBC;
+        };
+#else
+        // Do not infer a Vanilla entitlement from character level alone.
+        auto vanillaEligible = [](Player*) { return false; };
+        handler->SendSysMessage("[Bot Consumables] World boss preview unavailable: compatible IP API not compiled.");
+        return true;
+#endif
+        using NaxxramasWorldBossConsumables::CanPrepareMember;
+        if (!master->GetGroup() || master->GetGroup()->GetLeaderGUID() != master->GetGUID())
+        {
+            handler->SendSysMessage("[Bot Consumables] World boss preparation requires the raid leader.");
+            return true;
+        }
+
+        Creature* boss = handler->getSelectedCreature();
+        bool const leaderEligible = vanillaEligible(master);
+        if (!CanPrepareMember(profile, master, master, boss, leaderEligible, leaderEligible))
+        {
+            handler->PSendSysMessage("[Bot Consumables] Select the living {} in its correct zone and phase, within preparation range, while in a Vanilla raid.", profile.Preparation.Label);
+            return true;
+        }
+
+        PlayerbotMgr* manager = GetManager(handler, master);
+        if (!manager)
+            return false;
+
+        uint32 eligible = 0;
+        uint32 excluded = 0;
+        auto inspect = [&](Player* bot)
+        {
+            if (!bot || bot == master || bot->GetGroup() != master->GetGroup())
+                return;
+            if (!CanPrepareMember(profile, master, bot, boss, leaderEligible, vanillaEligible(bot)))
+            {
+                ++excluded;
+                return;
+            }
+            ++eligible;
+        };
+
+        for (auto itr = manager->GetPlayerBotsBegin(); itr != manager->GetPlayerBotsEnd(); ++itr)
+            inspect(itr->second);
+        for (auto itr = sRandomPlayerbotMgr.GetPlayerBotsBegin(); itr != sRandomPlayerbotMgr.GetPlayerBotsEnd(); ++itr)
+        {
+            Player* bot = itr->second;
+            if (bot && !manager->GetPlayerBot(bot->GetGUID().GetCounter()))
+                inspect(bot);
+        }
+        handler->PSendSysMessage("[Bot Consumables] {} preview: {} bots pass encounter scope; {} grouped bots excluded. Class packages and inventory capacity not yet evaluated. Nothing granted.", profile.Preparation.Label, eligible, excluded);
+        return true;
     }
 
     static bool HandleRaidCommand(
@@ -4497,6 +4574,14 @@ public:
             }
 
             return HandleClearCommand(handler);
+        }
+
+        if (command.rfind("preview ", 0) == 0)
+        {
+            if (auto const* profile = NaxxramasWorldBossConsumables::Find(command.substr(8)))
+                return HandleWorldBossPreview(handler, *profile);
+            SendUsage(handler);
+            return true;
         }
 
         uint32 requestedLevel = 0;
