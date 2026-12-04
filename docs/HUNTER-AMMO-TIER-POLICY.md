@@ -1,6 +1,6 @@
 # Hunter ammunition — raid-tier policy
 
-Owner direction, 2026-12-04: implement equivalent arrow and bullet supplies at every tier; inherit previous ammunition where no canonical upgrade has unlocked. Preserve the previous one-premium-stack plus standard quiver allocation. First release scope is Vanilla; later expansion upgrades must be researched against their own IP stages.
+Owner direction, 2026-12-04: implement equivalent arrow and bullet supplies at every tier; inherit previous ammunition where no canonical upgrade has unlocked. Owner's updated allocation supersedes the previous one-stack plan: **600 premium + 2,200 standard = 2,800 pieces** per eligible Hunter per raid preparation. Apply the same quantity targets to arrows and bullets in each supported tier. First release scope is Vanilla; later expansion upgrades must be researched against their own IP stages.
 
 ## Candidate Vanilla catalog (research, not permission to grant)
 
@@ -9,7 +9,7 @@ Owner direction, 2026-12-04: implement equivalent arrow and bullet supplies at e
 | Bow or crossbow | Jagged Arrow 11285 | Doomshot 12654, LBRS, required level 54, item level 59 |
 | Gun | Accurate Slugs 11284 | Miniature Cannon Balls 13377, Stratholme Cannon Master Willey, required level 56, item level 61 |
 
-Miniature Cannon Balls are a Vanilla dungeon drop; the existing item-level-60 ceiling cannot be used as a universal era classifier. Require a narrow, explicitly reviewed item identity/source/level exception, not a general ceiling increase. The existing owner-approved Doomshot exception requires actual possession and selection, separate default-off enablement, and a maximum 200-piece refill target. Proposed equivalent bullet policy must be tested before activation. No new free grants of unapproved rare, crafted, quest, PvP or expansion ammunition.
+Miniature Cannon Balls are a Vanilla dungeon drop; the existing item-level-60 ceiling cannot be used as a universal era classifier. Require a narrow, explicitly reviewed item identity/source/level exception, not a general ceiling increase. The existing owner-approved Doomshot exception requires actual possession and selection, separate default-off enablement, and a previously approved 200-piece refill target, now superseded by the owner's 600-piece premium target for the new tier-aware raid mode. Proposed equivalent bullet policy must be tested before activation. No new free grants of unapproved rare, crafted, quest, PvP or expansion ammunition.
 
 Thorium Headed Arrow 18042 and Thorium Shells 15997 remain selected-only under the separate existing opt-in. Consider these and Alterac Valley ammunition only after source, stage and acquisition restrictions are confirmed. Do not assume a higher raid tier unlocks either.
 
@@ -20,12 +20,12 @@ All seven implemented Vanilla instance raid profiles (mc, onyxia, bwl, zg, aq20,
 ## Distribution and acceptance
 
 - Preserve existing ammunition/weapon and legitimate inventory. No deletion or conversion.
-- Equivalent 200-piece premium allocation and ordinary backup; existing owned ammo counts toward the cap.
-- Full compatible equipped-quiver/pouch supply in 200-piece logical slots, respecting actual capacity. Prior 16-slot MC plan is 200 premium + 3000 standard; equivalent gun case requires reviewed bullet policy. Do not force a 16-slot container on a bot with a smaller one.
+- Independent raid top-up targets: 600 premium and 2,200 standard (2,800 total target). Existing eligible ammunition in accessible bags counts toward each respective target. Never delete existing excess, add 2,800 on every command, or treat unused premium allowance as permission to exceed the standard target. Premium eligibility and provenance gates remain in force; if premium cannot be supplied, provide eligible standard ammo up to its target.
+- For a 16-slot container with 200-piece logical slots, the intended layout is three premium slots and eleven standard slots, leaving two slots available when initially empty. Respect actual equipped quiver/pouch capacity, item stack limits and existing contents; this is a target, not a guarantee of physical slot layout on WotLK. Do not force a 16-slot container on a bot with a smaller one. The previous 200 + 3,000 plan is superseded for the new raid mode. Preserve dungeon behavior unless separately requested.
 - Scope to explicit raid preparation, not automatic free refill on updates, login, or combat. Preserve owner eligibility, cooldown, and default-off options.
 - Validate every native destination and observed stored count. No spill into unrelated inventory in quiver mode.
 - Verify native selection/switching when preferred ammo is exhausted; inventory-only grants do not prove shots work.
-- Test bows, crossbows, guns, wrong ammo, no selection, existing rare inventory, empty/full/mixed quivers, missing templates, wrong level/era, duplicate calls, pet absent, disabled options, all raid profiles and prior dungeon behavior.
+- Test bows, crossbows, guns, wrong ammo, no selection, existing rare inventory, empty/full/mixed quivers, missing templates, wrong level/era, duplicate calls, pet absent, disabled options, all raid profiles and prior dungeon behavior. Verify independent shortfalls for 600/2,200, mixed existing stacks, over-target stock, no premium eligibility, smaller containers and repeated preparations.
 - The recovered code is initial MC-only quiver logic, not the completed tier-wide implementation. Do not merge or enable until composition, native compilation and runtime acceptance.
 
 References:
