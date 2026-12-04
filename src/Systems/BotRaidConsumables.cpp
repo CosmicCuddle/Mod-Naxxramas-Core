@@ -33,10 +33,9 @@
 #include "WorldBossConsumableAdmission.h"
 #include "Creature.h"
 
-// Optional until the native build confirms this IP dependency is available.
-#if __has_include("IndividualProgression.h")
-#include "IndividualProgression.h"
-#endif
+// Keep IP headers out of the Playerbots translation unit: both modules
+// declare an unscoped global GENERAL enumerator.
+#include "WorldBossIpGate.h"
 #include "Group.h"
 #include "HunterAmmoProvision.h"
 #include "Item.h"
@@ -3002,16 +3001,7 @@ void PrepareManaUser(
         return false;
     }
 
-    bool WorldBossProgressionAllowed(Player* player)
-    {
-#if defined(COSMIC_IP_PAID_EXPANSION_API_VERSION)
-        return player && player->IsInWorld() && sIndividualProgression->enabled &&
-            sIndividualProgression->GetEffectiveProgression(player) < PROGRESSION_PRE_TBC;
-#else
-        (void)player;
-        return false;
-#endif
-    }
+    using NaxxramasWorldBossConsumables::WorldBossProgressionAllowed;
 
     // Mirror the established raid dispatcher without executing common supplies.
     // Unsupported classes must not count as prepared, reset the tracker, or
@@ -3840,10 +3830,11 @@ public:
         if (!master || !master->IsInWorld() || !master->IsAlive())
             return false;
 
-#if !defined(COSMIC_IP_PAID_EXPANSION_API_VERSION)
-        handler->SendSysMessage("[Bot Consumables] World boss preparation unavailable: compatible IP API not compiled.");
-        return true;
-#endif
+        if (!NaxxramasWorldBossConsumables::WorldBossIpAvailable())
+        {
+            handler->SendSysMessage("[Bot Consumables] World boss preparation unavailable: compatible IP API not compiled.");
+            return true;
+        }
         if (!preview && !WorldBossPreparationEnabled())
         {
             handler->SendSysMessage("[Bot Consumables] World boss preparation is disabled.");
