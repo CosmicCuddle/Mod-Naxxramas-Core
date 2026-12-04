@@ -155,6 +155,46 @@ namespace NaxxramasHunterAmmo
                 premiumAdded, standardMissing, premiumMissing, needsSelection};
     }
 
+    bool TrySelectRaidBackupAmmo(Player* bot, std::string_view raidProfile,
+                                 uint32_t preparedStandardId, bool currentScopeValidated)
+    {
+        // A fresh, authenticated preparation scope is supplied by the future caller.
+        // Never run this as a global login, inventory or per-player refill hook.
+        if (!currentScopeValidated || !preparedStandardId ||
+            !sConfigMgr->GetOption<bool>("NaxxramasCore.BotConsumables.HunterAmmo.Enabled", false) ||
+            !sConfigMgr->GetOption<bool>("NaxxramasCore.BotConsumables.HunterAmmo.Raid.AutoSelectBackup.Enabled", false))
+            return false;
+        bool const raidMode = sConfigMgr->GetOption<bool>(
+            "NaxxramasCore.BotConsumables.HunterAmmo.Raid.FillQuiver.Enabled", false) ||
+            (raidProfile == "mc" && sConfigMgr->GetOption<bool>(
+                "NaxxramasCore.BotConsumables.HunterAmmo.MoltenCore.FillQuiver.Enabled", false));
+        if (!raidMode || !bot || !bot->IsInWorld() || !bot->IsAlive() ||
+            bot->getClass() != CLASS_HUNTER || bot->GetLevel() != 60 ||
+            !IsVanillaRaidAmmoProfile(raidProfile, bot->GetMapId()) ||
+            !NaxxramasWorldBossConsumables::WorldBossProgressionAllowed(bot))
+            return false;
+        PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot);
+        if (!ai || !ai->IsAltBot())
+            return false;
+        Item* weapon = bot->GetWeaponForAttack(RANGED_ATTACK, true);
+        ItemTemplate const* proto = weapon ? weapon->GetTemplate() : nullptr;
+        if (!weapon || weapon->IsBroken() || !proto || proto->Class != ITEM_CLASS_WEAPON)
+            return false;
+        RaidAmmo const policy = VanillaRaidAmmo(proto->SubClass);
+        if (!policy.standardItem || policy.standardItem != preparedStandardId)
+            return false;
+        uint32_t const selected = bot->GetUInt32Value(PLAYER_AMMO_ID);
+        if ((selected && selected != policy.premiumItem) ||
+            (selected && bot->GetItemCount(selected, false)) ||
+            !bot->GetItemCount(policy.standardItem, false) ||
+            !RaidAmmoUsable(bot, policy.standardItem, policy, false, 60))
+            return false;
+        // SetAmmo alone does not establish ownership or weapon compatibility.
+        // The scoped caller must serialize this read/selection with inventory changes.
+        bot->SetAmmo(policy.standardItem);
+        return bot->GetUInt32Value(PLAYER_AMMO_ID) == policy.standardItem;
+    }
+
     Result TopUpHunterAmmo(Player* bot, uint32_t effectiveLevel,
                            std::string_view raidProfile)
     {
