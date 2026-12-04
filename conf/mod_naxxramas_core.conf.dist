@@ -368,11 +368,22 @@ NaxxramasCore.BotConsumables.HunterAmmo.AllowOneDoomshotAllocation = 0
 # Default: 600
 NaxxramasCore.BotConsumables.HunterAmmo.TargetCount = 600
 
-# Initial MC-only quiver mode recovered from PR #290. Requires a matching
-# equipped 16-slot quiver/ammo pouch; never fill ordinary bags in this mode.
-# Each slot has a maximum 200-piece logical allowance, subject to native
-# inventory capacity and the actual stack size. Other raid tiers require
-# separately reviewed progression-aware integration. Default OFF.
+# Owner-approved Vanilla raid ammunition targets: 600 eligible premium
+# and 2200 standard, independent top-ups. Requires HunterAmmo.Enabled,
+# level 60, Vanilla IP progression and the existing scoped raid command.
+# Fill only an equipped compatible quiver/pouch in logical 200-piece slots.
+# No inventory deletion, equipment change, automatic restock or spill.
+# Default OFF pending native and gameplay acceptance.
+NaxxramasCore.BotConsumables.HunterAmmo.Raid.FillQuiver.Enabled = 0
+
+# Separate default-off premium permission: selected AND already held
+# Doomshot (12654) or Miniature Cannon Balls (13377), compatible weapon and
+# validated actual item template. Never create premium ammo from zero.
+# Legacy dungeon Doomshot permission is independent.
+NaxxramasCore.BotConsumables.HunterAmmo.Raid.AllowPremium = 0
+
+# Compatibility alias for the previously drafted MC-only option.
+# When ON, uses the new 600/2200 targets in MC only; default OFF.
 NaxxramasCore.BotConsumables.HunterAmmo.MoltenCore.FillQuiver.Enabled = 0
 
 #####################################
