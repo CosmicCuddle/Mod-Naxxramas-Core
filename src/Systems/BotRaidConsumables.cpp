@@ -38,6 +38,7 @@
 #include "WorldBossIpGate.h"
 #include "Group.h"
 #include "HunterAmmoProvision.h"
+#include "HunterAmmoSelection.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "Map.h"
@@ -332,6 +333,13 @@ namespace
         NaxxramasOneShotTimer Timer{90 * IN_MILLISECONDS};
     };
 
+    struct PreparedHunterAmmo
+    {
+        ObjectGuid BotGuid;
+        ObjectGuid WeaponGuid;
+        uint32 StandardId = 0;
+    };
+
     struct RaidConsumableTracker
     {
         std::string Profile;
@@ -345,6 +353,11 @@ namespace
         std::vector<TrackedAura> Auras;
         std::vector<TimedAura> TimedAuras;
         std::vector<OneShotFireProtection> FireProtectionOneShots;
+        // Review-only enrollment records; no selection or disposal caller yet.
+        ObjectGuid AmmoOwnerGuid;
+        ObjectGuid AmmoGroupGuid;
+        uint32 AmmoInstanceId = 0;
+        std::vector<PreparedHunterAmmo> AmmoRecords;
     };
 
     struct PreparationStats
@@ -718,18 +731,56 @@ namespace
     // Hunter ammo - scoped and opt-in, NEVER on an update timer
     // =========================================================
 
+    void RecordPreparedHunterAmmo(Player* bot, RaidConsumableTracker* tracker,
+                                  ObjectGuid const& originalWeapon,
+                                  NaxxramasHunterAmmo::Result const& result)
+    {
+        // Only a verified raid-quiver result may enroll an existing reserve.
+        if (!bot || !tracker || !result.raidBackupStock || !result.itemId ||
+            originalWeapon.IsEmpty() || !bot->IsInWorld() || !bot->IsAlive() ||
+            !bot->GetMap() || tracker->AmmoOwnerGuid.IsEmpty() ||
+            !sConfigMgr->GetOption<bool>(
+                "NaxxramasCore.BotConsumables.HunterAmmo.Raid.AutoSelectBackup.Enabled", false) ||
+            bot->GetMapId() != tracker->RequiredMapId ||
+            bot->GetMap()->GetInstanceId() != tracker->AmmoInstanceId)
+            return;
+        ObjectGuid const group = bot->GetGroup() ? bot->GetGroup()->GetGUID() : ObjectGuid::Empty;
+        if (group != tracker->AmmoGroupGuid)
+            return;
+        Item* weapon = bot->GetWeaponForAttack(RANGED_ATTACK, true);
+        if (!weapon || weapon->IsBroken() || weapon->GetGUID() != originalWeapon)
+            return;
+        ItemTemplate const* proto = weapon->GetTemplate();
+        if (!proto || proto->Class != ITEM_CLASS_WEAPON ||
+            NaxxramasHunterAmmo::VanillaRaidAmmo(proto->SubClass).standardItem != result.itemId ||
+            !bot->GetItemCount(result.itemId, false))
+            return;
+        for (PreparedHunterAmmo const& entry : tracker->AmmoRecords)
+            if (entry.BotGuid == bot->GetGUID())
+                return;
+        tracker->AmmoRecords.push_back({bot->GetGUID(), originalWeapon, result.itemId});
+    }
+
     void SupplyHunterAmmoForBot(
         Player* bot,
         uint32 effectiveLevel,
         PreparationStats& stats,
-        std::string_view raidProfile = {})
+        std::string_view raidProfile = {},
+        RaidConsumableTracker* raidTracker = nullptr)
     {
         if (!bot || bot->getClass() != CLASS_HUNTER)
             return;
 
+        ObjectGuid originalWeapon;
+        if (raidTracker && sConfigMgr->GetOption<bool>(
+                "NaxxramasCore.BotConsumables.HunterAmmo.Raid.AutoSelectBackup.Enabled", false))
+            if (Item* weapon = bot->GetWeaponForAttack(RANGED_ATTACK, true))
+                originalWeapon = weapon->GetGUID();
+
         NaxxramasHunterAmmo::Result const result =
             NaxxramasHunterAmmo::TopUpHunterAmmo(
                 bot, effectiveLevel, raidProfile);
+        RecordPreparedHunterAmmo(bot, raidTracker, originalWeapon, result);
 
         using NaxxramasHunterAmmo::Status;
 
@@ -1672,7 +1723,7 @@ void PrepareManaUser(
 
         // A missing pet must NOT prevent the Hunter's ammunition top-up.
         SupplyHunterAmmoForBot(
-            bot, std::min<uint32>(bot->GetLevel(), 60), stats, tracker.Profile);
+            bot, std::min<uint32>(bot->GetLevel(), 60), stats, tracker.Profile, &tracker);
 
         Pet* pet = bot->GetPet();
 
@@ -3722,6 +3773,10 @@ public:
         tracker.RequiredArea = area;
         tracker.WorldBossGuid.Clear();
         tracker.WorldBossGroupGuid.Clear();
+        tracker.AmmoOwnerGuid = master->GetGUID();
+        tracker.AmmoGroupGuid = master->GetGroup() ? master->GetGroup()->GetGUID() : ObjectGuid::Empty;
+        tracker.AmmoInstanceId = master->GetMap() ? master->GetMap()->GetInstanceId() : 0;
+        tracker.AmmoRecords.clear();
         tracker.Auras.clear();
         tracker.TimedAuras.clear();
         tracker.FireProtectionOneShots.clear();
