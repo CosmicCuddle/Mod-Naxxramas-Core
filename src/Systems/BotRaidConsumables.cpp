@@ -340,6 +340,9 @@ namespace
         uint32 RequiredMapId = 0;
         uint32 RequiredInstanceId = 0;
         ProfileArea RequiredArea = ProfileArea::Any;
+        ObjectGuid WorldBossGuid;
+        ObjectGuid WorldBossGroupGuid;
+        bool IsWorldBoss() const { return !WorldBossGuid.IsEmpty(); }
         std::vector<TrackedAura> Auras;
         std::vector<TimedAura> TimedAuras;
         std::vector<OneShotFireProtection> FireProtectionOneShots;
@@ -828,6 +831,13 @@ namespace
             return false;
         }
 
+        // Outdoor preparation must never claim or replace an existing buff.
+        if (tracker.IsWorldBoss() && target->HasAura(spellId))
+        {
+            ++stats.AurasPreserved;
+            return true;
+        }
+
         // Preserve a healthy existing aura instead of resetting it.
         // Normal consumables refresh at 10 minutes remaining;
         // food effects use a shorter 5-minute threshold.
@@ -854,8 +864,8 @@ namespace
             }
         }
 
-        target->RemoveAurasDueToSpell(
-            spellId);
+        if (!tracker.IsWorldBoss())
+            target->RemoveAurasDueToSpell(spellId);
 
         if (!bot->AddAura(
                 spellId,
@@ -996,6 +1006,13 @@ namespace
                 "Juju Flurry",
                 0,
                 "Juju Flurry item has no on-use spell");
+            return;
+        }
+
+        // No timer-based outdoor reapplications.
+        if (tracker.IsWorldBoss())
+        {
+            ApplyTrackedAura(bot, bot, spellId, "Juju Flurry", false, tracker, stats, false);
             return;
         }
 
@@ -2985,6 +3002,24 @@ void PrepareManaUser(
         return false;
     }
 
+    bool WorldBossProgressionAllowed(Player* player)
+    {
+#if defined(COSMIC_IP_PAID_EXPANSION_API_VERSION)
+        return player && player->IsInWorld() && sIndividualProgression->enabled &&
+            sIndividualProgression->GetEffectiveProgression(player) < PROGRESSION_PRE_TBC;
+#else
+        (void)player;
+        return false;
+#endif
+    }
+
+    bool WorldBossPreparationEnabled()
+    {
+        // Draft rollout remains disabled until native tests and outdoor
+        // aura lifetime policy have been reviewed.
+        return sConfigMgr->GetOption<bool>("NaxxramasCore.BotConsumables.WorldBoss.Enabled", false);
+    }
+
     uint32 GetGenericDungeonLevelCap(
         Player* player)
     {
@@ -3414,6 +3449,16 @@ void PrepareManaUser(
         Player* master,
         RaidConsumableTracker& tracker)
     {
+        // Outdoor buffs expire naturally. Native Aura identity cannot
+        // distinguish a later legitimate refresh from this preparation.
+        if (tracker.IsWorldBoss())
+        {
+            tracker.Auras.clear();
+            tracker.TimedAuras.clear();
+            tracker.FireProtectionOneShots.clear();
+            return;
+        }
+
         if (!master)
             return;
 
@@ -3585,6 +3630,8 @@ public:
         handler->SendSysMessage(
             ".bot consumables preview kazzak | preview azuregos (read-only)");
         handler->SendSysMessage(
+            ".bot consumables kazzak | azuregos (experimental, disabled by default)");
+        handler->SendSysMessage(
             ".bot consumables status | clear");
         handler->SendSysMessage(
             ".bot consumables debug <profile>  (one preparation only)");
@@ -3623,6 +3670,8 @@ public:
         tracker.RequiredInstanceId = area == ProfileArea::VanillaRaid && master->GetMap()
             ? master->GetMap()->GetInstanceId() : 0;
         tracker.RequiredArea = area;
+        tracker.WorldBossGuid.Clear();
+        tracker.WorldBossGroupGuid.Clear();
         tracker.Auras.clear();
         tracker.TimedAuras.clear();
         tracker.FireProtectionOneShots.clear();
@@ -3755,29 +3804,26 @@ public:
         return manager;
     }
 
-    // Read-only preflight: never reset a tracker, apply an aura, grant an item,
-    // or start/reset a cooldown. The final preparation path will reuse this
-    // admission boundary after encounter-scoped cleanup is implemented.
-    static bool HandleWorldBossPreview(
+    // Shared preflight and preparation path. Preview is strictly read-only.
+    static bool HandleWorldBossCommand(
         ChatHandler* handler,
-        NaxxramasWorldBossConsumables::WorldBossProfile const& profile)
+        NaxxramasWorldBossConsumables::WorldBossProfile const& profile,
+        bool preview, bool debugMode)
     {
         Player* master = handler->GetSession()->GetPlayer();
         if (!master || !master->IsInWorld() || !master->IsAlive())
             return false;
 
-#if defined(COSMIC_IP_PAID_EXPANSION_API_VERSION)
-        auto vanillaEligible = [](Player* player)
-        {
-            return player && player->IsInWorld() && sIndividualProgression->enabled &&
-                sIndividualProgression->GetEffectiveProgression(player) < PROGRESSION_PRE_TBC;
-        };
-#else
-        // Do not infer a Vanilla entitlement from character level alone.
-        auto vanillaEligible = [](Player*) { return false; };
-        handler->SendSysMessage("[Bot Consumables] World boss preview unavailable: compatible IP API not compiled.");
+#if !defined(COSMIC_IP_PAID_EXPANSION_API_VERSION)
+        handler->SendSysMessage("[Bot Consumables] World boss preparation unavailable: compatible IP API not compiled.");
         return true;
 #endif
+        if (!preview && !WorldBossPreparationEnabled())
+        {
+            handler->SendSysMessage("[Bot Consumables] World boss preparation is disabled.");
+            return true;
+        }
+
         using NaxxramasWorldBossConsumables::CanPrepareMember;
         if (!master->GetGroup() || master->GetGroup()->GetLeaderGUID() != master->GetGUID())
         {
@@ -3786,7 +3832,7 @@ public:
         }
 
         Creature* boss = handler->getSelectedCreature();
-        bool const leaderEligible = vanillaEligible(master);
+        bool const leaderEligible = WorldBossProgressionAllowed(master);
         if (!CanPrepareMember(profile, master, master, boss, leaderEligible, leaderEligible))
         {
             handler->PSendSysMessage("[Bot Consumables] Select the living {} in its correct zone and phase, within preparation range, while in a Vanilla raid.", profile.Preparation.Label);
@@ -3797,18 +3843,18 @@ public:
         if (!manager)
             return false;
 
-        uint32 eligible = 0;
+        std::vector<Player*> eligible;
         uint32 excluded = 0;
         auto inspect = [&](Player* bot)
         {
             if (!bot || bot == master || bot->GetGroup() != master->GetGroup())
                 return;
-            if (!CanPrepareMember(profile, master, bot, boss, leaderEligible, vanillaEligible(bot)))
+            if (!CanPrepareMember(profile, master, bot, boss, leaderEligible, WorldBossProgressionAllowed(bot)))
             {
                 ++excluded;
                 return;
             }
-            ++eligible;
+            eligible.push_back(bot);
         };
 
         for (auto itr = manager->GetPlayerBotsBegin(); itr != manager->GetPlayerBotsEnd(); ++itr)
@@ -3819,7 +3865,41 @@ public:
             if (bot && !manager->GetPlayerBot(bot->GetGUID().GetCounter()))
                 inspect(bot);
         }
-        handler->PSendSysMessage("[Bot Consumables] {} preview: {} bots pass encounter scope; {} grouped bots excluded. Class packages and inventory capacity not yet evaluated. Nothing granted.", profile.Preparation.Label, eligible, excluded);
+
+        if (preview)
+        {
+            handler->PSendSysMessage("[Bot Consumables] {} preview: {} bots pass encounter scope; {} grouped bots excluded. Class packages and inventory capacity not yet evaluated. Nothing granted.", profile.Preparation.Label, eligible.size(), excluded);
+            return true;
+        }
+
+        if (eligible.empty())
+        {
+            handler->SendSysMessage("[Bot Consumables] No bots pass world boss encounter scope. Nothing granted.");
+            return true;
+        }
+
+        RaidConsumableTracker& tracker = ResetTracker(master,
+            std::string(profile.Preparation.Command), profile.Preparation.MapId, ProfileArea::Any);
+        tracker.WorldBossGuid = boss->GetGUID();
+        tracker.WorldBossGroupGuid = master->GetGroup()->GetGUID();
+
+        PreparationStats stats;
+        stats.DebugEnabled = debugMode;
+        for (Player* bot : eligible)
+        {
+            Creature* currentBoss = master->GetMap() ? master->GetMap()->GetCreature(tracker.WorldBossGuid) : nullptr;
+            if (!master->GetGroup() || master->GetGroup()->GetGUID() != tracker.WorldBossGroupGuid ||
+                master->GetGroup()->GetLeaderGUID() != master->GetGUID() ||
+                !CanPrepareMember(profile, master, bot, currentBoss,
+                    WorldBossProgressionAllowed(master), WorldBossProgressionAllowed(bot)))
+                continue;
+            PrepareRaidBot(bot, tracker, stats, profile.Preparation);
+        }
+
+        if (stats.BotsPrepared)
+            StartConsumableCooldown(master);
+
+        SendPreparationSummary(handler, profile.Preparation.Label, stats);
         return true;
     }
 
@@ -4494,6 +4574,7 @@ public:
             return true;
         }
 
+        bool const outdoor = itr->second.IsWorldBoss();
         ClearTrackedAuras(
             master,
             itr->second);
@@ -4502,7 +4583,9 @@ public:
             itr);
 
         handler->SendSysMessage(
-            "[Bot Consumables] Tracked consumable auras have been removed and tracking has been cleared.");
+            outdoor
+                ? "[Bot Consumables] Outdoor tracking cleared; existing auras expire naturally."
+                : "[Bot Consumables] Tracked consumable auras have been removed and tracking has been cleared.");
 
         return true;
     }
@@ -4579,7 +4662,7 @@ public:
         if (command.rfind("preview ", 0) == 0)
         {
             if (auto const* profile = NaxxramasWorldBossConsumables::Find(command.substr(8)))
-                return HandleWorldBossPreview(handler, *profile);
+                return HandleWorldBossCommand(handler, *profile, true, debugMode);
             SendUsage(handler);
             return true;
         }
@@ -4603,9 +4686,10 @@ public:
             command == "ubrs";
 
         auto const* raidProfile = NaxxramasRaidConsumables::Find(command);
+        auto const* worldBossProfile = NaxxramasWorldBossConsumables::Find(command);
 
         bool isPreparationCommand =
-            raidProfile != nullptr ||
+            raidProfile != nullptr || worldBossProfile != nullptr ||
             isLevelCommand ||
             isNamedCommand;
 
@@ -4644,6 +4728,9 @@ public:
             handler->SendSysMessage(
                 "[Bot Consumables][Debug] Detailed failure reporting is enabled for this preparation only.");
         }
+
+        if (worldBossProfile)
+            return HandleWorldBossCommand(handler, *worldBossProfile, false, debugMode);
 
         if (raidProfile)
         {
@@ -4734,6 +4821,45 @@ public:
 
         RaidConsumableTracker& tracker =
             itr->second;
+
+        if (tracker.IsWorldBoss())
+        {
+            // Monitoring only: this branch never executes an aura refresh
+            // or item grant. Expire tracking after the encounter ends.
+            tracker.UpdateTimer += diff;
+            if (tracker.UpdateTimer < AURA_CHECK_INTERVAL)
+                return;
+            tracker.UpdateTimer = 0;
+
+            auto const* profile = NaxxramasWorldBossConsumables::Find(tracker.Profile);
+            Creature* boss = player->IsInWorld() && player->GetMap()
+                ? player->GetMap()->GetCreature(tracker.WorldBossGuid) : nullptr;
+            bool const eligible = WorldBossProgressionAllowed(player);
+            using NaxxramasWorldBossConsumables::CanPrepareMember;
+            if (!WorldBossPreparationEnabled() || !profile || !player->GetGroup() ||
+                player->GetGroup()->GetGUID() != tracker.WorldBossGroupGuid ||
+                player->GetGroup()->GetLeaderGUID() != player->GetGUID() ||
+                !CanPrepareMember(*profile, player, player, boss, eligible, eligible))
+            {
+                ClearTrackedAuras(player, tracker);
+                RaidConsumableTrackers.erase(itr);
+                if (player->GetSession())
+                    ChatHandler(player->GetSession()).SendSysMessage(
+                        "[Bot Consumables] World boss tracking ended. Existing buffs expire naturally.");
+                return;
+            }
+
+            PlayerbotMgr* manager = PlayerbotsMgr::instance().GetPlayerbotMgr(player);
+            tracker.Auras.erase(std::remove_if(tracker.Auras.begin(), tracker.Auras.end(),
+                [&](TrackedAura const& aura)
+                {
+                    Player* bot = ResolvePreparedBot(manager, aura.BotGuid);
+                    return !CanPrepareMember(*profile, player, bot, boss, eligible,
+                        WorldBossProgressionAllowed(bot));
+                }), tracker.Auras.end());
+            CheckTrackedAuras(player, tracker);
+            return;
+        }
 
         if (!IsProfileLocationValid(
                 player,
