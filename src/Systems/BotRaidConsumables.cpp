@@ -59,6 +59,7 @@
 #include <initializer_list>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 using namespace Acore::ChatCommands;
@@ -340,6 +341,7 @@ namespace
         ObjectGuid WeaponGuid;
         uint32 StandardId = 0;
         NaxxramasHunterAmmo::RaidAmmoLoginBinding Login;
+        PlayerbotPreparedAmmo::MaintenanceGate::Claim MaintenanceReservation;
     };
 
     struct RaidConsumableTracker
@@ -736,10 +738,11 @@ namespace
     void RecordPreparedHunterAmmo(Player* bot, RaidConsumableTracker* tracker,
                                   ObjectGuid const& originalWeapon,
                                   NaxxramasHunterAmmo::RaidAmmoLoginBinding login,
+                                  PlayerbotPreparedAmmo::MaintenanceGate::Claim reservation,
                                   NaxxramasHunterAmmo::Result const& result)
     {
         // Only a verified raid-quiver result may enroll an existing reserve.
-        if (!bot || !tracker || !result.raidBackupStock || !result.itemId ||
+        if (!reservation || !bot || !tracker || (!result.raidBackupStock && !result.premiumAdded) || !result.itemId ||
             originalWeapon.IsEmpty() || !bot->IsInWorld() || !bot->IsAlive() ||
             !bot->GetMap() || tracker->AmmoOwnerGuid.IsEmpty() ||
             !sConfigMgr->GetOption<bool>(
@@ -758,12 +761,13 @@ namespace
         ItemTemplate const* proto = weapon->GetTemplate();
         if (!proto || proto->Class != ITEM_CLASS_WEAPON ||
             NaxxramasHunterAmmo::VanillaRaidAmmo(proto->SubClass).standardItem != result.itemId ||
-            !bot->GetItemCount(result.itemId, false))
+            (!bot->GetItemCount(result.itemId, false) &&
+                !(result.premiumAdded && bot->GetItemCount(NaxxramasHunterAmmo::VanillaRaidAmmo(proto->SubClass).premiumItem, false))))
             return;
         for (PreparedHunterAmmo const& entry : tracker->AmmoRecords)
             if (entry.BotGuid == bot->GetGUID())
                 return;
-        tracker->AmmoRecords.push_back({bot->GetGUID(), originalWeapon, result.itemId, login});
+        tracker->AmmoRecords.push_back({bot->GetGUID(), originalWeapon, result.itemId, login, std::move(reservation)});
     }
 
     void SupplyHunterAmmoForBot(
@@ -778,20 +782,48 @@ namespace
 
         ObjectGuid originalWeapon;
         NaxxramasHunterAmmo::RaidAmmoLoginBinding login;
-        if (raidTracker && sConfigMgr->GetOption<bool>(
-                "NaxxramasCore.BotConsumables.HunterAmmo.Raid.AutoSelectBackup.Enabled", false))
+        PlayerbotPreparedAmmo::MaintenanceGate::Claim reservation;
+        // Review candidate only: the existing default-off option gates the
+        // new admission path. Ordinary dungeon preparation is unchanged.
+        bool const protectRaid = raidTracker && !raidProfile.empty() &&
+            sConfigMgr->GetOption<bool>("NaxxramasCore.BotConsumables.HunterAmmo.Enabled", false) &&
+            sConfigMgr->GetOption<bool>("NaxxramasCore.BotConsumables.HunterAmmo.Raid.AutoSelectBackup.Enabled", false) &&
+            (sConfigMgr->GetOption<bool>("NaxxramasCore.BotConsumables.HunterAmmo.Raid.FillQuiver.Enabled", false) ||
+                (raidProfile == "mc" && sConfigMgr->GetOption<bool>(
+                    "NaxxramasCore.BotConsumables.HunterAmmo.MoltenCore.FillQuiver.Enabled", false)));
+        if (protectRaid)
         {
+            PlayerbotAI* ai = PlayerbotsMgr::instance().GetPlayerbotAI(bot);
+            Player* owner = ai ? ai->GetMaster() : nullptr;
             if (Item* weapon = bot->GetWeaponForAttack(RANGED_ATTACK, true))
                 originalWeapon = weapon->GetGUID();
             auto& epochs = PlayerbotIdentityGeneration::Instance();
             login = {epochs.CurrentLogin(raidTracker->AmmoOwnerGuid),
                 epochs.CurrentLogin(bot->GetGUID())};
+            // Do not grant first and attempt to reserve afterwards.
+            if (owner && owner->GetGUID() == raidTracker->AmmoOwnerGuid &&
+                login.Matches(epochs.CurrentLogin(owner->GetGUID()), epochs.CurrentLogin(bot->GetGUID())) &&
+                NaxxramasHunterAmmo::RaidAmmoOwnerMatches(owner, bot, originalWeapon,
+                    raidTracker->AmmoGroupGuid, raidTracker->AmmoInstanceId) &&
+                NaxxramasHunterAmmo::IsVanillaRaidAmmoProfile(raidProfile, bot->GetMapId()) &&
+                bot->GetLevel() == 60 && effectiveLevel >= 60 &&
+                WorldBossProgressionAllowed(bot))
+            {
+                reservation = ai->TryReservePreparedAmmoMaintenance();
+            }
+            if (!reservation)
+            {
+                ++stats.HunterAmmoSkipped;
+                AddConsumableDebugMessage(stats, bot->GetName() +
+                    ": Raid ammunition deferred (preparation scope or maintenance busy).");
+                return;
+            }
         }
 
         NaxxramasHunterAmmo::Result const result =
             NaxxramasHunterAmmo::TopUpHunterAmmo(
                 bot, effectiveLevel, raidProfile);
-        RecordPreparedHunterAmmo(bot, raidTracker, originalWeapon, login, result);
+        RecordPreparedHunterAmmo(bot, raidTracker, originalWeapon, login, std::move(reservation), result);
 
         using NaxxramasHunterAmmo::Status;
 
@@ -3561,6 +3593,9 @@ void PrepareManaUser(
         Player* master,
         RaidConsumableTracker& tracker)
     {
+        // Release only this preparation's owned reservations; no bot lookup
+        // or native pointer access is required during tracker cleanup.
+        tracker.AmmoRecords.clear();
         // Outdoor buffs expire naturally. Native Aura identity cannot
         // distinguish a later legitimate refresh from this preparation.
         if (tracker.IsWorldBoss())
