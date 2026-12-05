@@ -375,6 +375,9 @@ NaxxramasCore.BotConsumables.HunterAmmo.TargetCount = 600
 # No inventory deletion, equipment change, automatic restock or spill.
 # Default OFF pending native and gameplay acceptance.
 NaxxramasCore.BotConsumables.HunterAmmo.Raid.FillQuiver.Enabled = 0
+# Optional prepared-Hunter reserve protection and existing-ammo fallback.
+# Requires the paired Playerbots preparation-claim integration. Default OFF.
+NaxxramasCore.BotConsumables.HunterAmmo.Raid.AutoSelectBackup.Enabled = 0
 
 # Separate default-off premium permission: selected AND already held
 # Doomshot (12654) or Miniature Cannon Balls (13377), compatible weapon and
