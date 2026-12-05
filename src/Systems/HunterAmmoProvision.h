@@ -1,6 +1,8 @@
 #ifndef NAXXRAMAS_CORE_HUNTER_AMMO_PROVISION_H
 #define NAXXRAMAS_CORE_HUNTER_AMMO_PROVISION_H
 
+#include "RaidAmmoLoginBinding.h"
+
 #include <cstdint>
 #include <string_view>
 
@@ -43,7 +45,7 @@ namespace NaxxramasHunterAmmo
     bool TrySelectRaidBackupAmmo(Player* owner, Player* bot, std::string_view raidProfile,
                                  uint32_t preparedStandardId, ObjectGuid const& preparedWeapon,
                                  ObjectGuid const& preparedGroup, uint32_t preparedInstance,
-                                 bool currentScopeValidated);
+                                 RaidAmmoLoginBinding preparedLogin, bool currentScopeValidated);
 
     // Only called by the already authenticated, cooldown-limited
     // Bot Consumables preparation command. NEVER a per-tick refill.
