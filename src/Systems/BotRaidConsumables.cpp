@@ -3206,8 +3206,19 @@ void PrepareManaUser(
                     !record.Login.Matches(epochs.CurrentLogin(tracker.AmmoOwnerGuid), epochs.CurrentLogin(record.BotGuid)) ||
                     !record.Login.MatchesScope(epochs.CurrentAmmoScope(tracker.AmmoOwnerGuid), epochs.CurrentAmmoScope(record.BotGuid)))
                     return true;
-                Player* bot = manager->GetPlayerBot(record.BotGuid);
-                if (!bot || bot->GetMap() != owner->GetMap() ||
+                // Resolve from the map currently executing the owner's update,
+                // not a raw bot pointer obtained from another map's holder.
+                Player* bot = nullptr;
+                for (auto const& member : owner->GetMap()->GetPlayers())
+                {
+                    Player* candidate = member.GetSource();
+                    if (candidate && candidate->GetGUID() == record.BotGuid)
+                    {
+                        bot = candidate;
+                        break;
+                    }
+                }
+                if (!bot || !bot->IsInWorld() || bot->GetMap() != owner->GetMap() ||
                     !NaxxramasHunterAmmo::RaidAmmoOwnerMatches(owner, bot, record.WeaponGuid,
                         tracker.AmmoGroupGuid, tracker.AmmoInstanceId) ||
                     !WorldBossProgressionAllowed(bot) || bot->GetLevel() != 60 ||
