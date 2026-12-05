@@ -47,6 +47,7 @@
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "PlayerbotMgr.h"
+#include "PlayerbotIdentityGeneration.h"
 #include "RandomPlayerbotMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
@@ -338,6 +339,7 @@ namespace
         ObjectGuid BotGuid;
         ObjectGuid WeaponGuid;
         uint32 StandardId = 0;
+        NaxxramasHunterAmmo::RaidAmmoLoginBinding Login;
     };
 
     struct RaidConsumableTracker
@@ -733,6 +735,7 @@ namespace
 
     void RecordPreparedHunterAmmo(Player* bot, RaidConsumableTracker* tracker,
                                   ObjectGuid const& originalWeapon,
+                                  NaxxramasHunterAmmo::RaidAmmoLoginBinding login,
                                   NaxxramasHunterAmmo::Result const& result)
     {
         // Only a verified raid-quiver result may enroll an existing reserve.
@@ -742,7 +745,9 @@ namespace
             !sConfigMgr->GetOption<bool>(
                 "NaxxramasCore.BotConsumables.HunterAmmo.Raid.AutoSelectBackup.Enabled", false) ||
             bot->GetMapId() != tracker->RequiredMapId ||
-            bot->GetMap()->GetInstanceId() != tracker->AmmoInstanceId)
+            bot->GetMap()->GetInstanceId() != tracker->AmmoInstanceId ||
+            !login.Matches(PlayerbotIdentityGeneration::Instance().CurrentLogin(tracker->AmmoOwnerGuid),
+                PlayerbotIdentityGeneration::Instance().CurrentLogin(bot->GetGUID())))
             return;
         ObjectGuid const group = bot->GetGroup() ? bot->GetGroup()->GetGUID() : ObjectGuid::Empty;
         if (group != tracker->AmmoGroupGuid)
@@ -758,7 +763,7 @@ namespace
         for (PreparedHunterAmmo const& entry : tracker->AmmoRecords)
             if (entry.BotGuid == bot->GetGUID())
                 return;
-        tracker->AmmoRecords.push_back({bot->GetGUID(), originalWeapon, result.itemId});
+        tracker->AmmoRecords.push_back({bot->GetGUID(), originalWeapon, result.itemId, login});
     }
 
     void SupplyHunterAmmoForBot(
@@ -772,15 +777,21 @@ namespace
             return;
 
         ObjectGuid originalWeapon;
+        NaxxramasHunterAmmo::RaidAmmoLoginBinding login;
         if (raidTracker && sConfigMgr->GetOption<bool>(
                 "NaxxramasCore.BotConsumables.HunterAmmo.Raid.AutoSelectBackup.Enabled", false))
+        {
             if (Item* weapon = bot->GetWeaponForAttack(RANGED_ATTACK, true))
                 originalWeapon = weapon->GetGUID();
+            auto& epochs = PlayerbotIdentityGeneration::Instance();
+            login = {epochs.CurrentLogin(raidTracker->AmmoOwnerGuid),
+                epochs.CurrentLogin(bot->GetGUID())};
+        }
 
         NaxxramasHunterAmmo::Result const result =
             NaxxramasHunterAmmo::TopUpHunterAmmo(
                 bot, effectiveLevel, raidProfile);
-        RecordPreparedHunterAmmo(bot, raidTracker, originalWeapon, result);
+        RecordPreparedHunterAmmo(bot, raidTracker, originalWeapon, login, result);
 
         using NaxxramasHunterAmmo::Status;
 
