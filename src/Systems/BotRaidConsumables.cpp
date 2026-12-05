@@ -358,10 +358,11 @@ namespace
         std::vector<TrackedAura> Auras;
         std::vector<TimedAura> TimedAuras;
         std::vector<OneShotFireProtection> FireProtectionOneShots;
-        // Review-only enrollment records; no selection or disposal caller yet.
+        // Prepared ammo records own their maintenance reservations.
         ObjectGuid AmmoOwnerGuid;
         ObjectGuid AmmoGroupGuid;
         uint32 AmmoInstanceId = 0;
+        uint32 AmmoUpdateTimer = 0;
         std::vector<PreparedHunterAmmo> AmmoRecords;
     };
 
@@ -751,7 +752,9 @@ namespace
             bot->GetMapId() != tracker->RequiredMapId ||
             bot->GetMap()->GetInstanceId() != tracker->AmmoInstanceId ||
             !login.Matches(PlayerbotIdentityGeneration::Instance().CurrentLogin(tracker->AmmoOwnerGuid),
-                PlayerbotIdentityGeneration::Instance().CurrentLogin(bot->GetGUID())))
+                PlayerbotIdentityGeneration::Instance().CurrentLogin(bot->GetGUID())) ||
+            !login.MatchesScope(PlayerbotIdentityGeneration::Instance().CurrentAmmoScope(tracker->AmmoOwnerGuid),
+                PlayerbotIdentityGeneration::Instance().CurrentAmmoScope(bot->GetGUID())))
             return;
         ObjectGuid const group = bot->GetGroup() ? bot->GetGroup()->GetGUID() : ObjectGuid::Empty;
         if (group != tracker->AmmoGroupGuid)
@@ -800,10 +803,12 @@ namespace
                 originalWeapon = weapon->GetGUID();
             auto& epochs = PlayerbotIdentityGeneration::Instance();
             login = {epochs.CurrentLogin(raidTracker->AmmoOwnerGuid),
-                epochs.CurrentLogin(bot->GetGUID())};
+                epochs.CurrentLogin(bot->GetGUID()), epochs.CurrentAmmoScope(raidTracker->AmmoOwnerGuid),
+                epochs.CurrentAmmoScope(bot->GetGUID())};
             // Do not grant first and attempt to reserve afterwards.
             if (owner && owner->GetGUID() == raidTracker->AmmoOwnerGuid &&
                 login.Matches(epochs.CurrentLogin(owner->GetGUID()), epochs.CurrentLogin(bot->GetGUID())) &&
+                login.MatchesScope(epochs.CurrentAmmoScope(owner->GetGUID()), epochs.CurrentAmmoScope(bot->GetGUID())) &&
                 NaxxramasHunterAmmo::RaidAmmoOwnerMatches(owner, bot, originalWeapon,
                     raidTracker->AmmoGroupGuid, raidTracker->AmmoInstanceId) &&
                 NaxxramasHunterAmmo::IsVanillaRaidAmmoProfile(raidProfile, bot->GetMapId()) &&
@@ -3165,6 +3170,68 @@ void PrepareManaUser(
         return sConfigMgr->GetOption<bool>("NaxxramasCore.BotConsumables.WorldBoss.Enabled", false);
     }
 
+    // Reuse the owner's established preparation update path. Selection is
+    // restricted to enrolled Hunters currently on the same map. Never grant
+    // items here. This path remains default-off pending native acceptance.
+    void UpdatePreparedHunterAmmo(Player* owner, RaidConsumableTracker& tracker, uint32 diff)
+    {
+        if (tracker.AmmoRecords.empty())
+            return;
+        if (!owner || !owner->IsInWorld() || !owner->IsAlive() || !owner->GetMap() ||
+            !sConfigMgr->GetOption<bool>("NaxxramasCore.BotConsumables.HunterAmmo.Enabled", false) ||
+            !sConfigMgr->GetOption<bool>("NaxxramasCore.BotConsumables.HunterAmmo.Raid.AutoSelectBackup.Enabled", false) ||
+            !(sConfigMgr->GetOption<bool>("NaxxramasCore.BotConsumables.HunterAmmo.Raid.FillQuiver.Enabled", false) ||
+                (tracker.Profile == "mc" && sConfigMgr->GetOption<bool>(
+                    "NaxxramasCore.BotConsumables.HunterAmmo.MoltenCore.FillQuiver.Enabled", false))) ||
+            !WorldBossProgressionAllowed(owner))
+        {
+            tracker.AmmoRecords.clear();
+            return;
+        }
+        constexpr uint32 interval = 500;
+        if (diff < interval - tracker.AmmoUpdateTimer)
+        {
+            tracker.AmmoUpdateTimer += diff;
+            return;
+        }
+        tracker.AmmoUpdateTimer = 0;
+        PlayerbotMgr* manager = PlayerbotsMgr::instance().GetPlayerbotMgr(owner);
+        auto& epochs = PlayerbotIdentityGeneration::Instance();
+        auto const* outdoor = tracker.IsWorldBoss() ? NaxxramasWorldBossConsumables::Find(tracker.Profile) : nullptr;
+        Creature* boss = outdoor ? owner->GetMap()->GetCreature(tracker.WorldBossGuid) : nullptr;
+        tracker.AmmoRecords.erase(std::remove_if(tracker.AmmoRecords.begin(), tracker.AmmoRecords.end(),
+            [&](PreparedHunterAmmo const& record)
+            {
+                if (!record.MaintenanceReservation || !manager ||
+                    !record.Login.Matches(epochs.CurrentLogin(tracker.AmmoOwnerGuid), epochs.CurrentLogin(record.BotGuid)) ||
+                    !record.Login.MatchesScope(epochs.CurrentAmmoScope(tracker.AmmoOwnerGuid), epochs.CurrentAmmoScope(record.BotGuid)))
+                    return true;
+                Player* bot = manager->GetPlayerBot(record.BotGuid);
+                if (!bot || bot->GetMap() != owner->GetMap() ||
+                    !NaxxramasHunterAmmo::RaidAmmoOwnerMatches(owner, bot, record.WeaponGuid,
+                        tracker.AmmoGroupGuid, tracker.AmmoInstanceId) ||
+                    !WorldBossProgressionAllowed(bot) || bot->GetLevel() != 60 ||
+                    bot->getClass() != CLASS_HUNTER ||
+                    !NaxxramasHunterAmmo::IsVanillaRaidAmmoProfile(tracker.Profile, bot->GetMapId()))
+                    return true;
+                if (tracker.IsWorldBoss())
+                {
+                    if (!WorldBossPreparationEnabled() || !outdoor || !owner->GetGroup() ||
+                        owner->GetGroup()->GetGUID() != tracker.WorldBossGroupGuid ||
+                        owner->GetGroup()->GetLeaderGUID() != owner->GetGUID() ||
+                        !NaxxramasWorldBossConsumables::CanPrepareMember(*outdoor, owner, bot, boss, true, true))
+                        return true;
+                }
+                else if (!IsProfileLocationValid(owner, tracker.RequiredMapId, tracker.RequiredArea) ||
+                    !IsProfileLocationValid(bot, tracker.RequiredMapId, tracker.RequiredArea))
+                    return true;
+                NaxxramasHunterAmmo::TrySelectRaidBackupAmmo(owner, bot, tracker.Profile,
+                    record.StandardId, record.WeaponGuid, tracker.AmmoGroupGuid,
+                    tracker.AmmoInstanceId, record.Login, true);
+                return false;
+            }), tracker.AmmoRecords.end());
+    }
+
     uint32 GetGenericDungeonLevelCap(
         Player* player)
     {
@@ -3823,6 +3890,7 @@ public:
         tracker.AmmoOwnerGuid = master->GetGUID();
         tracker.AmmoGroupGuid = master->GetGroup() ? master->GetGroup()->GetGUID() : ObjectGuid::Empty;
         tracker.AmmoInstanceId = master->GetMap() ? master->GetMap()->GetInstanceId() : 0;
+        tracker.AmmoUpdateTimer = 0;
         tracker.AmmoRecords.clear();
         tracker.Auras.clear();
         tracker.TimedAuras.clear();
@@ -5018,6 +5086,8 @@ public:
 
         RaidConsumableTracker& tracker =
             itr->second;
+
+        UpdatePreparedHunterAmmo(player, tracker, diff);
 
         if (tracker.IsWorldBoss())
         {
