@@ -808,7 +808,7 @@ namespace
                     raidTracker->AmmoGroupGuid, raidTracker->AmmoInstanceId) &&
                 NaxxramasHunterAmmo::IsVanillaRaidAmmoProfile(raidProfile, bot->GetMapId()) &&
                 bot->GetLevel() == 60 && effectiveLevel >= 60 &&
-                WorldBossProgressionAllowed(bot))
+                NaxxramasWorldBossConsumables::WorldBossProgressionAllowed(bot))
             {
                 reservation = ai->TryReservePreparedAmmoMaintenance();
             }
