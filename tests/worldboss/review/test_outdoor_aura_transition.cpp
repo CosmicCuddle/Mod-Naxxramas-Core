@@ -31,14 +31,14 @@ int main()
             auto before = states;
             auto actual = CheckOutdoorTransition(previous, complete,
                 nullData ? nullptr : states.data(), size);
-            check((actual == Decision::Permit) == expected);
+            check((actual == AuraDecision::Permit) == expected);
             check(states == before);
-            if (actual == Decision::Permit) ++permitted;
+            if (actual == AuraDecision::Permit) ++permitted;
         }
     }
     // A missing record and an unknown observation must not be confused.
     Observation bad = static_cast<Observation>(99);
-    check(CheckOutdoorTransition(Previous::Instance, true, &bad, 1) == Decision::Defer);
-    check(CheckOutdoorTransition(static_cast<Previous>(99), true, nullptr, 0) == Decision::Defer);
+    check(CheckOutdoorTransition(Previous::Instance, true, &bad, 1) == AuraDecision::Defer);
+    check(CheckOutdoorTransition(static_cast<Previous>(99), true, nullptr, 0) == AuraDecision::Defer);
     std::cout << checks << " checks; " << permitted << " permitted matrix cases\n";
 }
