@@ -21,6 +21,7 @@
 #include "Player.h"
 #include "PlayerbotAI.h"
 #include "PlayerbotMgr.h"
+#include "PlayerbotIdentityGeneration.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -187,7 +188,7 @@ namespace NaxxramasHunterAmmo
     bool TrySelectRaidBackupAmmo(Player* owner, Player* bot, std::string_view raidProfile,
                                  uint32_t preparedStandardId, ObjectGuid const& preparedWeapon,
                                  ObjectGuid const& preparedGroup, uint32_t preparedInstance,
-                                 bool currentScopeValidated)
+                                 RaidAmmoLoginBinding preparedLogin, bool currentScopeValidated)
     {
         // A fresh, authenticated preparation scope is supplied by the future caller.
         // Never run this as a global login, inventory or per-player refill hook.
@@ -200,6 +201,8 @@ namespace NaxxramasHunterAmmo
             (raidProfile == "mc" && sConfigMgr->GetOption<bool>(
                 "NaxxramasCore.BotConsumables.HunterAmmo.MoltenCore.FillQuiver.Enabled", false));
         if (!raidMode || !RaidAmmoOwnerMatches(owner, bot, preparedWeapon, preparedGroup, preparedInstance) ||
+            !preparedLogin.Matches(PlayerbotIdentityGeneration::Instance().CurrentLogin(owner->GetGUID()),
+                PlayerbotIdentityGeneration::Instance().CurrentLogin(bot->GetGUID())) ||
             bot->getClass() != CLASS_HUNTER || bot->GetLevel() != 60 ||
             !IsVanillaRaidAmmoProfile(raidProfile, bot->GetMapId()) ||
             !NaxxramasWorldBossConsumables::WorldBossProgressionAllowed(bot))
