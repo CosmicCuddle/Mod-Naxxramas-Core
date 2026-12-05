@@ -203,6 +203,8 @@ namespace NaxxramasHunterAmmo
         if (!raidMode || !RaidAmmoOwnerMatches(owner, bot, preparedWeapon, preparedGroup, preparedInstance) ||
             !preparedLogin.Matches(PlayerbotIdentityGeneration::Instance().CurrentLogin(owner->GetGUID()),
                 PlayerbotIdentityGeneration::Instance().CurrentLogin(bot->GetGUID())) ||
+            !preparedLogin.MatchesScope(PlayerbotIdentityGeneration::Instance().CurrentAmmoScope(owner->GetGUID()),
+                PlayerbotIdentityGeneration::Instance().CurrentAmmoScope(bot->GetGUID())) ||
             bot->getClass() != CLASS_HUNTER || bot->GetLevel() != 60 ||
             !IsVanillaRaidAmmoProfile(raidProfile, bot->GetMapId()) ||
             !NaxxramasWorldBossConsumables::WorldBossProgressionAllowed(bot))
