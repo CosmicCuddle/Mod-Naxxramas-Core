@@ -39,6 +39,11 @@ namespace NaxxramasHunterAmmo
         uint32_t raidBackupStock = 0;
     };
 
+    // Shared owner/session/weapon validation; caller supplies fresh identities
+    // in the native execution context. This is not itself an authorization.
+    bool RaidAmmoOwnerMatches(Player* owner, Player* bot, ObjectGuid const& preparedWeapon,
+                             ObjectGuid const& preparedGroup, uint32_t preparedInstance);
+
     // Dormant review adapter; future caller must authenticate the current scope
     // and serialize inventory/selection reads and mutation on the native owner context.
     // Returns true only when existing standard ammo is successfully selected.
