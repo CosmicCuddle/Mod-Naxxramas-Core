@@ -30,6 +30,7 @@
 #include "GameTime.h"
 #include "GreaterFireProtectionOneShot.h"
 #include "ConsumableValueState.h"
+#include "ConsumableOwnerTracker.h"
 #include "VanillaRaidConsumableProfiles.h"
 #include "WorldBossConsumableAdmission.h"
 #include "WorldBossTrackerTransition.h"
@@ -389,8 +390,9 @@ namespace
         std::vector<std::string> DebugMessages;
     };
 
-    std::unordered_map<ObjectGuid::LowType, RaidConsumableTracker>
-        RaidConsumableTrackers;
+    using TrackerStore = NaxxramasConsumables::ConsumableOwnerTracker<ObjectGuid::LowType, RaidConsumableTracker>;
+    using TrackerLease = TrackerStore::Lease;
+    TrackerStore RaidConsumableTrackers;
 
     NaxxramasConsumables::ConsumableValueState<ObjectGuid::LowType> ConsumableValues;
 
@@ -3826,30 +3828,16 @@ public:
 
     static RaidConsumableTracker&
         ResetTracker(
+            TrackerLease& lease,
             Player* master,
             std::string const& profile,
             uint32 mapId,
             ProfileArea area)
     {
-        ObjectGuid::LowType masterGuid =
-            master->GetGUID().
-                GetCounter();
+        if (auto* oldTracker = lease.Get())
+            ClearTrackedAuras(master, *oldTracker);
 
-        auto oldTracker =
-            RaidConsumableTrackers.find(
-                masterGuid);
-
-        if (oldTracker !=
-            RaidConsumableTrackers.end())
-        {
-            ClearTrackedAuras(
-                master,
-                oldTracker->second);
-        }
-
-        RaidConsumableTracker& tracker =
-            RaidConsumableTrackers[
-                masterGuid];
+        RaidConsumableTracker& tracker = *lease.GetOrCreate();
 
         tracker.Profile = profile;
         tracker.UpdateTimer = 0;
@@ -4014,7 +4002,7 @@ public:
     static bool HandleWorldBossCommand(
         ChatHandler* handler,
         NaxxramasWorldBossConsumables::WorldBossProfile const& profile,
-        bool preview, bool debugMode)
+        bool preview, bool debugMode, TrackerLease& lease)
     {
         Player* master = handler->GetSession()->GetPlayer();
         if (!master || !master->IsInWorld() || !master->IsAlive())
@@ -4103,17 +4091,17 @@ public:
 
         // The legacy reset removes spell IDs without reliable aura ownership.
         // Do not invoke it for a nonempty instance tracker on an outdoor command.
-        auto const previous = RaidConsumableTrackers.find(master->GetGUID().GetCounter());
-        if (previous != RaidConsumableTrackers.end() &&
+        auto const* previous = lease.Get();
+        if (previous &&
             !NaxxramasWorldBossConsumables::CanReplaceTrackerForOutdoor(
-                true, previous->second.IsWorldBoss(), previous->second.Auras.size(),
-                previous->second.TimedAuras.size(), previous->second.FireProtectionOneShots.size()))
+                true, previous->IsWorldBoss(), previous->Auras.size(),
+                previous->TimedAuras.size(), previous->FireProtectionOneShots.size()))
         {
             handler->SendSysMessage("[Bot Consumables] A previous preparation profile is still tracking effects. Outdoor preparation deferred until that profile ends. Nothing granted.");
             return true;
         }
 
-        RaidConsumableTracker& tracker = ResetTracker(master,
+        RaidConsumableTracker& tracker = ResetTracker(lease, master,
             std::string(profile.Preparation.Command), profile.Preparation.MapId, ProfileArea::Any);
         tracker.WorldBossGuid = boss->GetGUID();
         tracker.WorldBossGroupGuid = master->GetGroup()->GetGUID();
@@ -4143,7 +4131,7 @@ public:
     static bool HandleRaidCommand(
         ChatHandler* handler,
         NaxxramasRaidConsumables::Profile const& profile,
-        bool debugMode)
+        bool debugMode, TrackerLease& lease)
     {
         Player* master =
             handler->GetSession()->
@@ -4171,7 +4159,7 @@ public:
 
         RaidConsumableTracker& tracker =
             ResetTracker(
-                master,
+                lease, master,
                 std::string(profile.Command),
                 profile.MapId,
                 area);
@@ -4267,7 +4255,7 @@ public:
     static bool HandleGenericLevelCommand(
         ChatHandler* handler,
         uint32 requestedLevel,
-        bool debugMode)
+        bool debugMode, TrackerLease& lease)
     {
         Player* master =
             handler->GetSession()->
@@ -4297,7 +4285,7 @@ public:
 
         RaidConsumableTracker& tracker =
             ResetTracker(
-                master,
+                lease, master,
                 std::to_string(
                     requestedLevel),
                 master->GetMapId(),
@@ -4534,7 +4522,7 @@ public:
     static bool HandleNamedDungeonCommand(
         ChatHandler* handler,
         std::string const& command,
-        bool debugMode)
+        bool debugMode, TrackerLease& lease)
     {
         Player* master =
             handler->GetSession()->
@@ -4592,7 +4580,7 @@ public:
 
         RaidConsumableTracker& tracker =
             ResetTracker(
-                master,
+                lease, master,
                 trackerCommand,
                 mapId,
                 area);
@@ -4705,21 +4693,19 @@ public:
         if (!master)
             return false;
 
-        auto itr =
-            RaidConsumableTrackers.find(
-                master->GetGUID().
-                    GetCounter());
-
-        if (itr ==
-            RaidConsumableTrackers.end())
+        auto lease = RaidConsumableTrackers.TryAcquire(master->GetGUID().GetCounter(), true);
+        if (!lease)
         {
-            handler->SendSysMessage(
-                "[Bot Consumables] No consumable profile is currently being tracked.");
+            handler->SendSysMessage("[Bot Consumables] Preparation tracking is busy; retry shortly.");
             return true;
         }
-
-        RaidConsumableTracker const& tracker =
-            itr->second;
+        if (!lease.Get())
+        {
+            lease.Retire();
+            handler->SendSysMessage("[Bot Consumables] No consumable profile is currently being tracked.");
+            return true;
+        }
+        RaidConsumableTracker const& tracker = *lease.Get();
 
         uint32 cooldownRemaining =
             GetConsumableCooldownRemaining(
@@ -4795,29 +4781,21 @@ public:
         if (!master)
             return false;
 
-        ObjectGuid::LowType masterGuid =
-            master->GetGUID().
-                GetCounter();
-
-        auto itr =
-            RaidConsumableTrackers.find(
-                masterGuid);
-
-        if (itr ==
-            RaidConsumableTrackers.end())
+        auto lease = RaidConsumableTrackers.TryAcquire(master->GetGUID().GetCounter(), true);
+        if (!lease)
         {
-            handler->SendSysMessage(
-                "[Bot Consumables] Nothing is currently being tracked.");
+            handler->SendSysMessage("[Bot Consumables] Preparation tracking is busy; retry shortly.");
             return true;
         }
-
-        bool const outdoor = itr->second.IsWorldBoss();
-        ClearTrackedAuras(
-            master,
-            itr->second);
-
-        RaidConsumableTrackers.erase(
-            itr);
+        if (!lease.Get())
+        {
+            lease.Retire();
+            handler->SendSysMessage("[Bot Consumables] Nothing is currently being tracked.");
+            return true;
+        }
+        bool const outdoor = lease.Get()->IsWorldBoss();
+        ClearTrackedAuras(master, *lease.Get());
+        lease.Retire();
 
         handler->SendSysMessage(
             outdoor
@@ -4899,7 +4877,10 @@ public:
         if (command.rfind("preview ", 0) == 0)
         {
             if (auto const* profile = NaxxramasWorldBossConsumables::Find(command.substr(8)))
-                return HandleWorldBossCommand(handler, *profile, true, debugMode);
+            {
+                TrackerLease previewLease; // Preview returns before accessing any tracker.
+                return HandleWorldBossCommand(handler, *profile, true, debugMode, previewLease);
+            }
             SendUsage(handler);
             return true;
         }
@@ -4943,6 +4924,13 @@ public:
         if (!master)
             return false;
 
+        auto lease = RaidConsumableTrackers.TryAcquire(master->GetGUID().GetCounter(), true);
+        if (!lease)
+        {
+            handler->SendSysMessage("[Bot Consumables] Preparation tracking is busy; retry shortly.");
+            return true;
+        }
+
         if (!master->IsAlive())
         {
             ResetConsumableCooldownForGroup(
@@ -4967,14 +4955,14 @@ public:
         }
 
         if (worldBossProfile)
-            return HandleWorldBossCommand(handler, *worldBossProfile, false, debugMode);
+            return HandleWorldBossCommand(handler, *worldBossProfile, false, debugMode, lease);
 
         if (raidProfile)
         {
             return HandleRaidCommand(
                 handler,
                 *raidProfile,
-                debugMode);
+                debugMode, lease);
         }
 
         if (isLevelCommand)
@@ -4982,13 +4970,13 @@ public:
             return HandleGenericLevelCommand(
                 handler,
                 requestedLevel,
-                debugMode);
+                debugMode, lease);
         }
 
         return HandleNamedDungeonCommand(
             handler,
             command,
-            debugMode);
+            debugMode, lease);
     }
 };
 
@@ -5027,18 +5015,11 @@ public:
         if (ConsumableValues.ObserveAlive(guid, alive))
             ResetConsumableCooldownForGroup(player);
 
-        auto itr =
-            RaidConsumableTrackers.find(
-                guid);
-
-        if (itr ==
-            RaidConsumableTrackers.end())
-        {
+        auto lease = RaidConsumableTrackers.TryAcquire(guid, false);
+        if (!lease || !lease.Get())
             return;
-        }
 
-        RaidConsumableTracker& tracker =
-            itr->second;
+        RaidConsumableTracker& tracker = *lease.Get();
 
         UpdatePreparedHunterAmmo(player, tracker, diff);
 
@@ -5062,7 +5043,7 @@ public:
                 !CanPrepareMember(*profile, player, player, boss, eligible, eligible))
             {
                 ClearTrackedAuras(player, tracker);
-                RaidConsumableTrackers.erase(itr);
+                lease.Retire();
                 if (player->GetSession())
                     ChatHandler(player->GetSession()).SendSysMessage(
                         "[Bot Consumables] World boss tracking ended. Existing buffs expire naturally.");
@@ -5089,7 +5070,7 @@ public:
                 player->GetMap()->GetInstanceId() != tracker.RequiredInstanceId))
         {
             ClearTrackedAuras(player, tracker);
-            RaidConsumableTrackers.erase(itr);
+            lease.Retire();
 
             if (player->GetSession())
             {
@@ -5132,8 +5113,7 @@ public:
             player->GetGUID().
                 GetCounter();
 
-        RaidConsumableTrackers.erase(
-            guid);
+        RaidConsumableTrackers.RequestRetire(guid);
 
         ConsumableValues.ForgetAlive(guid);
 
