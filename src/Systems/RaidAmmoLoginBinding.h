@@ -10,10 +10,17 @@ namespace NaxxramasHunterAmmo
     {
         std::uint64_t owner = 0;
         std::uint64_t bot = 0;
+        std::uint64_t ownerScope = 0;
+        std::uint64_t botScope = 0;
 
         constexpr bool Matches(std::uint64_t currentOwner, std::uint64_t currentBot) const noexcept
         {
             return owner && bot && owner == currentOwner && bot == currentBot;
+        }
+
+        constexpr bool MatchesScope(std::uint64_t currentOwner, std::uint64_t currentBot) const noexcept
+        {
+            return ownerScope && botScope && ownerScope == currentOwner && botScope == currentBot;
         }
     };
 }
