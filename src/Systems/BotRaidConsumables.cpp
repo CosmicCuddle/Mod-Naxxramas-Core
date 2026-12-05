@@ -31,6 +31,7 @@
 #include "GreaterFireProtectionOneShot.h"
 #include "VanillaRaidConsumableProfiles.h"
 #include "WorldBossConsumableAdmission.h"
+#include "WorldBossTrackerTransition.h"
 #include "Creature.h"
 
 // Keep IP headers out of the Playerbots translation unit: both modules
@@ -3956,6 +3957,18 @@ public:
         if (eligible.empty())
         {
             handler->SendSysMessage("[Bot Consumables] No supported bots pass world boss encounter scope. Nothing granted.");
+            return true;
+        }
+
+        // The legacy reset removes spell IDs without reliable aura ownership.
+        // Do not invoke it for a nonempty instance tracker on an outdoor command.
+        auto const previous = RaidConsumableTrackers.find(master->GetGUID().GetCounter());
+        if (previous != RaidConsumableTrackers.end() &&
+            !NaxxramasWorldBossConsumables::CanReplaceTrackerForOutdoor(
+                true, previous->second.IsWorldBoss(), previous->second.Auras.size(),
+                previous->second.TimedAuras.size(), previous->second.FireProtectionOneShots.size()))
+        {
+            handler->SendSysMessage("[Bot Consumables] A previous preparation profile is still tracking effects. Outdoor preparation deferred until that profile ends. Nothing granted.");
             return true;
         }
 
