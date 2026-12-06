@@ -31,6 +31,10 @@
 #include "GreaterFireProtectionOneShot.h"
 #include "ConsumableValueState.h"
 #include "ConsumableOwnerTracker.h"
+#include "ConsumablePhaseQueue.h"
+#include "ObjectAccessor.h"
+#include "WorldScript.h"
+#include "Log.h"
 #include "VanillaRaidConsumableProfiles.h"
 #include "WorldBossConsumableAdmission.h"
 #include "WorldBossTrackerTransition.h"
@@ -349,6 +353,7 @@ namespace
 
     struct RaidConsumableTracker
     {
+        NaxxramasConsumables::PreparationIdentity Identity;
         std::string Profile;
         uint32 UpdateTimer = 0;
         uint32 RequiredMapId = 0;
@@ -393,6 +398,9 @@ namespace
     using TrackerStore = NaxxramasConsumables::ConsumableOwnerTracker<ObjectGuid::LowType, RaidConsumableTracker>;
     using TrackerLease = TrackerStore::Lease;
     TrackerStore RaidConsumableTrackers;
+    NaxxramasConsumables::PreparationRevisions ConsumableRevisions;
+    // Experimental capacity: release requires measured load and overflow policy.
+    NaxxramasConsumables::ConsumablePhaseQueue ConsumableTicks(65536);
 
     NaxxramasConsumables::ConsumableValueState<ObjectGuid::LowType> ConsumableValues;
 
@@ -3826,7 +3834,7 @@ public:
             ".bot consumables debug <profile>  (one preparation only)");
     }
 
-    static RaidConsumableTracker&
+    static RaidConsumableTracker*
         ResetTracker(
             TrackerLease& lease,
             Player* master,
@@ -3834,11 +3842,17 @@ public:
             uint32 mapId,
             ProfileArea area)
     {
+        NaxxramasConsumables::PreparationIdentity const identity{
+            master->GetGUID().GetRawValue(),
+            PlayerbotIdentityGeneration::Instance().CurrentLogin(master->GetGUID()),
+            ConsumableRevisions.Issue()};
+        if (!identity.Valid())
+            return nullptr; // Refuse before replacing existing effects or claims.
         if (auto* oldTracker = lease.Get())
             ClearTrackedAuras(master, *oldTracker);
 
         RaidConsumableTracker& tracker = *lease.GetOrCreate();
-
+        tracker.Identity = identity;
         tracker.Profile = profile;
         tracker.UpdateTimer = 0;
         tracker.RequiredMapId = mapId;
@@ -3856,7 +3870,7 @@ public:
         tracker.TimedAuras.clear();
         tracker.FireProtectionOneShots.clear();
 
-        return tracker;
+        return &tracker;
     }
 
     static void SendPreparationSummary(
@@ -4101,8 +4115,14 @@ public:
             return true;
         }
 
-        RaidConsumableTracker& tracker = ResetTracker(lease, master,
+        RaidConsumableTracker* prepared = ResetTracker(lease, master,
             std::string(profile.Preparation.Command), profile.Preparation.MapId, ProfileArea::Any);
+        if (!prepared)
+        {
+            handler->SendSysMessage("[Bot Consumables] Preparation identity unavailable; existing preparation retained.");
+            return true;
+        }
+        RaidConsumableTracker& tracker = *prepared;
         tracker.WorldBossGuid = boss->GetGUID();
         tracker.WorldBossGroupGuid = master->GetGroup()->GetGUID();
 
@@ -4157,12 +4177,18 @@ public:
         if (!manager)
             return false;
 
-        RaidConsumableTracker& tracker =
+        RaidConsumableTracker* prepared =
             ResetTracker(
                 lease, master,
                 std::string(profile.Command),
                 profile.MapId,
                 area);
+        if (!prepared)
+        {
+            handler->SendSysMessage("[Bot Consumables] Preparation identity unavailable; existing preparation retained.");
+            return true;
+        }
+        RaidConsumableTracker& tracker = *prepared;
 
         PreparationStats stats;
         stats.DebugEnabled = debugMode;
@@ -4283,13 +4309,19 @@ public:
             GetGenericDungeonLevelCap(
                 master);
 
-        RaidConsumableTracker& tracker =
+        RaidConsumableTracker* prepared =
             ResetTracker(
                 lease, master,
                 std::to_string(
                     requestedLevel),
                 master->GetMapId(),
                 ProfileArea::Any);
+        if (!prepared)
+        {
+            handler->SendSysMessage("[Bot Consumables] Preparation identity unavailable; existing preparation retained.");
+            return true;
+        }
+        RaidConsumableTracker& tracker = *prepared;
 
         PreparationStats stats;
         stats.DebugEnabled = debugMode;
@@ -4578,12 +4610,18 @@ public:
                 ? "stratud"
                 : command;
 
-        RaidConsumableTracker& tracker =
+        RaidConsumableTracker* prepared =
             ResetTracker(
                 lease, master,
                 trackerCommand,
                 mapId,
                 area);
+        if (!prepared)
+        {
+            handler->SendSysMessage("[Bot Consumables] Preparation identity unavailable; existing preparation retained.");
+            return true;
+        }
+        RaidConsumableTracker& tracker = *prepared;
 
         PreparationStats stats;
         stats.DebugEnabled = debugMode;
@@ -5019,8 +5057,18 @@ public:
         if (!lease || !lease.Get())
             return;
 
-        RaidConsumableTracker& tracker = *lease.Get();
+        auto const& identity = lease.Get()->Identity;
+        auto const login = PlayerbotIdentityGeneration::Instance().CurrentLogin(player->GetGUID());
+        if (!identity.Matches({player->GetGUID().GetRawValue(), login, identity.Revision}))
+            return;
+        // No bot/group/aura work or native pointer is transferred by this event.
+        ConsumableTicks.Push({identity.Guid, identity.Login, diff,
+            NaxxramasConsumables::PhaseEventKind::Tick, identity.Revision});
+    }
 
+    static void ProcessTrackedUpdate(Player* player, uint32 diff, TrackerLease& lease)
+    {
+        RaidConsumableTracker& tracker = *lease.Get();
         UpdatePreparedHunterAmmo(player, tracker, diff);
 
         if (tracker.IsWorldBoss())
@@ -5122,6 +5170,40 @@ public:
     }
 };
 
+// Periodic tracking only: the map worker has returned before this world hook.
+// Death/group cooldown traversal is deliberately unchanged in this draft.
+class NaxxramasCoreBotConsumablesWorldDrain : public WorldScript
+{
+public:
+    NaxxramasCoreBotConsumablesWorldDrain()
+        : WorldScript("NaxxramasCoreBotConsumablesWorldDrain", { WORLDHOOK_ON_UPDATE }) { }
+
+    void OnUpdate(uint32 /*diff*/) override
+    {
+        auto batch = ConsumableTicks.Take();
+        if (batch.Overflowed)
+        {
+            LOG_ERROR("scripts", "[Bot Consumables] Periodic queue overflow; batch discarded. Experimental draft requires overflow recovery before release.");
+            return;
+        }
+        auto& epochs = PlayerbotIdentityGeneration::Instance();
+        for (auto const& event : batch.Events)
+        {
+            ObjectGuid const guid(static_cast<uint64>(event.Guid));
+            if (!guid.IsPlayer() || !event.Matches(event.Guid, epochs.CurrentLogin(guid)))
+                continue;
+            auto lease = RaidConsumableTrackers.TryAcquire(guid.GetCounter(), false);
+            if (!lease || !lease.Get() || !event.MatchesPreparation(lease.Get()->Identity))
+                continue;
+            Player* player = ObjectAccessor::FindPlayer(guid);
+            if (!player || !player->GetSession() || player->GetGUID() != guid ||
+                !event.Matches(event.Guid, epochs.CurrentLogin(guid)))
+                continue;
+            NaxxramasCoreBotRaidConsumablesTracker::ProcessTrackedUpdate(player, event.Diff, lease);
+        }
+    }
+};
+
 // =============================================================
 // Loader
 // =============================================================
@@ -5130,4 +5212,5 @@ void AddBotRaidConsumablesScripts()
 {
     new NaxxramasCoreBotRaidConsumablesCommand();
     new NaxxramasCoreBotRaidConsumablesTracker();
+    new NaxxramasCoreBotConsumablesWorldDrain();
 }
