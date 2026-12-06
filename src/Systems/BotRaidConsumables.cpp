@@ -5215,7 +5215,13 @@ public:
                 if (!lease || !lease.Get() || !identity.Matches(lease.Get()->Identity) ||
                     !identity.Matches({guid.GetRawValue(), epochs.CurrentLogin(guid), identity.Revision}))
                     break;
-                NaxxramasCoreBotRaidConsumablesTracker::ProcessTrackedUpdate(player, batch.Ticks[i], lease);
+                // A preceding tick can invoke native callbacks. Resolve again
+                // instead of retaining a Player pointer across tick processing.
+                Player* current = ObjectAccessor::FindPlayer(guid);
+                if (!current || !current->GetSession() || current->GetGUID() != guid ||
+                    epochs.CurrentLogin(guid) != identity.Login)
+                    break;
+                NaxxramasCoreBotRaidConsumablesTracker::ProcessTrackedUpdate(current, batch.Ticks[i], lease);
             }
         }
     }
