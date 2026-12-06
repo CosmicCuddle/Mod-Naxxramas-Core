@@ -1,6 +1,5 @@
 #pragma once
 
-#include <atomic>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -8,14 +7,16 @@
 
 namespace NaxxramasConsumables
 {
-    // Owner-exclusive tracker access, without holding the registry mutex across
-    // native game work or tracker destruction. The registry outlives all leases.
+    // All slot admission and retirement flags are protected by the registry
+    // mutex. Tracker access belongs exclusively to a move-only lease. The
+    // registry must outlive all leases and calls.
     template<class Guid, class Tracker>
     class ConsumableOwnerTracker
     {
         struct Slot
         {
-            std::atomic<bool> Busy{false};
+            bool Busy = false;
+            bool Retiring = false;
             std::unique_ptr<Tracker> Value;
         };
 
@@ -36,13 +37,7 @@ namespace NaxxramasConsumables
 
             explicit operator bool() const { return bool(_slot); }
             Tracker* Get() const { return *this ? _slot->Value.get() : nullptr; }
-
-            // Clear the tracker but retain the owner gate until this lease ends.
-            void Clear()
-            {
-                if (*this)
-                    _slot->Value.reset();
-            }
+            void Clear() { if (*this) _slot->Value.reset(); }
 
             Tracker* GetOrCreate()
             {
@@ -53,21 +48,11 @@ namespace NaxxramasConsumables
                 return _slot->Value.get();
             }
 
-            // Call only at a proven native lifecycle boundary, e.g. logout.
-            // Destroy the old tracker while the owner remains exclusive; publish
-            // removal only after destruction. No pointer from this lease survives.
             bool Retire()
             {
                 if (!*this)
                     return false;
-                Clear();
-                {
-                    std::lock_guard<std::mutex> guard(_owner->_registryMutex);
-                    auto itr = _owner->_slots.find(_guid);
-                    if (itr == _owner->_slots.end() || itr->second != _slot)
-                        return false;
-                    _owner->_slots.erase(itr);
-                }
+                _owner->RequestRetire(_guid);
                 Release();
                 return true;
             }
@@ -79,15 +64,10 @@ namespace NaxxramasConsumables
             void Release()
             {
                 if (_slot)
-                {
-                    _slot->Busy.store(false, std::memory_order_release);
-                    _slot.reset();
-                }
+                    _owner->Release(_guid, std::move(_slot));
             }
         };
 
-        // Never block on an owner gate while holding the registry mutex.
-        // Busy and missing both refuse admission; callers decide retry policy.
         Lease TryAcquire(Guid guid, bool create)
         {
             std::lock_guard<std::mutex> guard(_registryMutex);
@@ -99,14 +79,55 @@ namespace NaxxramasConsumables
                 itr = _slots.emplace(guid, std::make_shared<Slot>()).first;
             }
             auto slot = itr->second;
-            bool expected = false;
-            if (!slot->Busy.compare_exchange_strong(expected, true, std::memory_order_acquire,
-                std::memory_order_relaxed))
+            if (slot->Busy || slot->Retiring)
                 return {};
+            slot->Busy = true;
             return Lease(this, guid, std::move(slot));
         }
 
+        // A busy lease must complete before retirement. This protects tracker
+        // storage, not the native Player/session lifetime or stale GUID callers.
+        // Never wait for a lease in a logout or reentrant callback.
+        bool RequestRetire(Guid guid)
+        {
+            std::shared_ptr<Slot> slot;
+            {
+                std::lock_guard<std::mutex> guard(_registryMutex);
+                auto itr = _slots.find(guid);
+                if (itr == _slots.end())
+                    return false;
+                slot = itr->second;
+                slot->Retiring = true;
+                if (slot->Busy)
+                    return true;
+                slot->Busy = true;
+            }
+            Release(guid, std::move(slot));
+            return true;
+        }
+
     private:
+        void Release(Guid guid, std::shared_ptr<Slot> slot)
+        {
+            {
+                std::lock_guard<std::mutex> guard(_registryMutex);
+                if (!slot->Retiring)
+                {
+                    slot->Busy = false;
+                    return;
+                }
+            }
+            // Keep admission closed until the entire destructor has returned.
+            // Native cleanup can reenter this registry, so do not lock here.
+            slot->Value.reset();
+            {
+                std::lock_guard<std::mutex> guard(_registryMutex);
+                auto itr = _slots.find(guid);
+                if (itr != _slots.end() && itr->second == slot)
+                    _slots.erase(itr);
+            }
+        }
+
         std::mutex _registryMutex;
         std::unordered_map<Guid, std::shared_ptr<Slot>> _slots;
     };
