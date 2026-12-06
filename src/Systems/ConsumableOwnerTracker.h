@@ -4,6 +4,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace NaxxramasConsumables
 {
@@ -85,6 +86,19 @@ namespace NaxxramasConsumables
             return Lease(this, guid, std::move(slot));
         }
 
+        // Copy only identities. The returned keys do not grant authority to
+        // access a tracker: reacquire its lease and validate its preparation.
+        // Busy or retiring entries may be present in this snapshot.
+        std::vector<Guid> SnapshotKeys()
+        {
+            std::lock_guard<std::mutex> guard(_registryMutex);
+            std::vector<Guid> keys;
+            keys.reserve(_slots.size());
+            for (auto const& entry : _slots)
+                keys.push_back(entry.first);
+            return keys;
+        }
+
         // A busy lease must complete before retirement. This protects tracker
         // storage, not the native Player/session lifetime or stale GUID callers.
         // Never wait for a lease in a logout or reentrant callback.
@@ -113,7 +127,17 @@ namespace NaxxramasConsumables
                 std::lock_guard<std::mutex> guard(_registryMutex);
                 if (!slot->Retiring)
                 {
-                    slot->Busy = false;
+                    // The exclusive holder is releasing an empty slot, e.g.
+                    // after a rejected preparation. No tracker destructor
+                    // can run here. Remove it before reopening admission.
+                    if (!slot->Value)
+                    {
+                        auto itr = _slots.find(guid);
+                        if (itr != _slots.end() && itr->second == slot)
+                            _slots.erase(itr);
+                    }
+                    else
+                        slot->Busy = false;
                     return;
                 }
             }

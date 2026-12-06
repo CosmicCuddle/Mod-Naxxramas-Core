@@ -19,19 +19,14 @@ int main()
     Store store;
     std::atomic<unsigned> checks{0}, destroyed{0};
     auto check = [&](bool yes) { if (!yes) std::abort(); ++checks; };
-    // An early return from preparation may leave an empty owner slot.
+    // An early return from preparation now removes the empty owner slot.
     {
         auto lease = store.TryAcquire(1, true);
         check(bool(lease));
         check(!lease.Get());
     }
-    {
-        auto lease = store.TryAcquire(1, false);
-        check(bool(lease));
-        check(!lease.Get());
-        check(lease.Retire());
-    }
     check(!store.TryAcquire(1, false));
+    check(!store.RequestRetire(1));
     std::vector<std::thread> threads;
     for (unsigned w = 0; w < 8; ++w)
         threads.emplace_back([&, w] {
