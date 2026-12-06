@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ConsumablePhaseIdentity.h"
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -15,16 +16,23 @@ namespace NaxxramasConsumables
         std::uint64_t Login = 0;
         std::uint32_t Diff = 0;
         PhaseEventKind Kind = PhaseEventKind::Tick;
+        std::uint64_t Revision = 0;
 
         bool Valid() const
         {
-            return Guid && Login && (Kind == PhaseEventKind::Tick ||
-                (Kind == PhaseEventKind::Death && !Diff));
+            return Guid && Login && (Kind == PhaseEventKind::Tick ? Revision != 0 :
+                (Kind == PhaseEventKind::Death && !Diff && !Revision));
         }
 
         bool Matches(std::uint64_t currentGuid, std::uint64_t currentLogin) const
         {
             return Valid() && Guid == currentGuid && Login == currentLogin;
+        }
+
+        bool MatchesPreparation(PreparationIdentity const& current) const
+        {
+            return Kind == PhaseEventKind::Tick && Valid() &&
+                PreparationIdentity{Guid, Login, Revision}.Matches(current);
         }
     };
 
