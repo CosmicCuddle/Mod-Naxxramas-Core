@@ -31,7 +31,8 @@
 #include "GreaterFireProtectionOneShot.h"
 #include "ConsumableValueState.h"
 #include "ConsumableOwnerTracker.h"
-#include "ConsumablePhaseQueue.h"
+#include "ConsumablePhaseIdentity.h"
+#include "ConsumableOwnerInbox.h"
 #include "ObjectAccessor.h"
 #include "WorldScript.h"
 #include "Log.h"
@@ -354,6 +355,8 @@ namespace
     struct RaidConsumableTracker
     {
         NaxxramasConsumables::PreparationIdentity Identity;
+        // Bounded per preparation, not a shared capacity across owners.
+        NaxxramasConsumables::ConsumableOwnerInbox<8> PendingTicks;
         std::string Profile;
         uint32 UpdateTimer = 0;
         uint32 RequiredMapId = 0;
@@ -399,8 +402,6 @@ namespace
     using TrackerLease = TrackerStore::Lease;
     TrackerStore RaidConsumableTrackers;
     NaxxramasConsumables::PreparationRevisions ConsumableRevisions;
-    // Experimental capacity: release requires measured load and overflow policy.
-    NaxxramasConsumables::ConsumablePhaseQueue ConsumableTicks(65536);
 
     NaxxramasConsumables::ConsumableValueState<ObjectGuid::LowType> ConsumableValues;
 
@@ -3853,6 +3854,7 @@ public:
 
         RaidConsumableTracker& tracker = *lease.GetOrCreate();
         tracker.Identity = identity;
+        tracker.PendingTicks.Reset();
         tracker.Profile = profile;
         tracker.UpdateTimer = 0;
         tracker.RequiredMapId = mapId;
@@ -5062,8 +5064,7 @@ public:
         if (!identity.Matches({player->GetGUID().GetRawValue(), login, identity.Revision}))
             return;
         // No bot/group/aura work or native pointer is transferred by this event.
-        ConsumableTicks.Push({identity.Guid, identity.Login, diff,
-            NaxxramasConsumables::PhaseEventKind::Tick, identity.Revision});
+        lease.Get()->PendingTicks.Push(diff);
     }
 
     static void ProcessTrackedUpdate(Player* player, uint32 diff, TrackerLease& lease)
@@ -5180,26 +5181,42 @@ public:
 
     void OnUpdate(uint32 /*diff*/) override
     {
-        auto batch = ConsumableTicks.Take();
-        if (batch.Overflowed)
-        {
-            LOG_ERROR("scripts", "[Bot Consumables] Periodic queue overflow; batch discarded. Experimental draft requires overflow recovery before release.");
-            return;
-        }
         auto& epochs = PlayerbotIdentityGeneration::Instance();
-        for (auto const& event : batch.Events)
+        // Snapshot only keys; each tracker and its ticks remain lease-owned.
+        for (auto key : RaidConsumableTrackers.SnapshotKeys())
         {
-            ObjectGuid const guid(static_cast<uint64>(event.Guid));
-            if (!guid.IsPlayer() || !event.Matches(event.Guid, epochs.CurrentLogin(guid)))
+            auto lease = RaidConsumableTrackers.TryAcquire(key, false);
+            if (!lease || !lease.Get())
                 continue;
-            auto lease = RaidConsumableTrackers.TryAcquire(guid.GetCounter(), false);
-            if (!lease || !lease.Get() || !event.MatchesPreparation(lease.Get()->Identity))
+
+            auto const identity = lease.Get()->Identity;
+            ObjectGuid const guid(static_cast<uint64>(identity.Guid));
+            if (!guid.IsPlayer() || guid.GetCounter() != key ||
+                !identity.Matches({guid.GetRawValue(), epochs.CurrentLogin(guid), identity.Revision}))
                 continue;
+
             Player* player = ObjectAccessor::FindPlayer(guid);
             if (!player || !player->GetSession() || player->GetGUID() != guid ||
-                !event.Matches(event.Guid, epochs.CurrentLogin(guid)))
+                !identity.Matches({guid.GetRawValue(), epochs.CurrentLogin(guid), identity.Revision}))
                 continue;
-            NaxxramasCoreBotRaidConsumablesTracker::ProcessTrackedUpdate(player, event.Diff, lease);
+
+            auto batch = lease.Get()->PendingTicks.Take();
+            if (batch.Fault)
+            {
+                // Proposed fault policy: do not replay incomplete timer history.
+                // Existing claims remain owned until clear/reprepare/logout.
+                LOG_ERROR("scripts", "[Bot Consumables] Periodic inbox overflow for owner {}; tracking suspended.", key);
+                ChatHandler(player->GetSession()).SendSysMessage(
+                    "[Bot Consumables] Preparation tracking suspended after an update overflow. Clear or prepare again when ready.");
+                continue;
+            }
+            for (std::size_t i = 0; i < batch.Count; ++i)
+            {
+                if (!lease || !lease.Get() || !identity.Matches(lease.Get()->Identity) ||
+                    !identity.Matches({guid.GetRawValue(), epochs.CurrentLogin(guid), identity.Revision}))
+                    break;
+                NaxxramasCoreBotRaidConsumablesTracker::ProcessTrackedUpdate(player, batch.Ticks[i], lease);
+            }
         }
     }
 };
