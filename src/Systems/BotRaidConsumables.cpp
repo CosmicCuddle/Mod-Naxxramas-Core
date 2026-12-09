@@ -495,11 +495,11 @@ namespace
             GetConsumableNow() + CONSUMABLE_COMMAND_COOLDOWN_SECONDS);
     }
 
-    void ResetConsumableCooldownForGroup(
+    bool ResetConsumableCooldownForGroup(
         Player* deadPlayer)
     {
         if (!deadPlayer)
-            return;
+            return false;
 
         // Capture connected membership at the observed death, not in a later
         // world tick after group changes. The paired Core snapshot API copies
@@ -508,12 +508,12 @@ namespace
         if (!snapshot)
         {
             LOG_ERROR("scripts", "[Bot Consumables] Invalid connected membership at death; cooldown reset refused.");
-            return;
+            return false;
         }
         if (snapshot->empty())
         {
             ConsumableValues.Reset({deadPlayer->GetGUID().GetCounter()});
-            return;
+            return true;
         }
 
         std::vector<ObjectGuid::LowType> members;
@@ -524,11 +524,12 @@ namespace
             if (!guid.IsPlayer() || guid.IsEmpty())
             {
                 LOG_ERROR("scripts", "[Bot Consumables] Invalid player identity in connected membership; cooldown reset refused.");
-                return;
+                return false;
             }
             members.push_back(guid.GetCounter());
         }
         ConsumableValues.Reset(members);
+        return true;
     }
 
     bool CheckConsumableCooldown(
@@ -4988,11 +4989,12 @@ public:
 
         if (!master->IsAlive())
         {
-            ResetConsumableCooldownForGroup(
-                master);
-
-            handler->SendSysMessage(
-                "[Bot Consumables] Your death has reset the preparation cooldown. Resurrect before preparing consumables.");
+            if (ResetConsumableCooldownForGroup(master))
+                handler->SendSysMessage(
+                    "[Bot Consumables] Your death has reset the preparation cooldown. Resurrect before preparing consumables.");
+            else
+                handler->SendSysMessage(
+                    "[Bot Consumables] Could not verify group membership; preparation cooldown was not reset. Resurrect before preparing consumables.");
             return true;
         }
 
