@@ -5212,7 +5212,7 @@ public:
             }
             for (std::size_t i = 0; i < batch.Count; ++i)
             {
-                if (!lease || !lease.Get() || !identity.Matches(lease.Get()->Identity) ||
+                if (!lease.CanContinue() || !lease.Get() || !identity.Matches(lease.Get()->Identity) ||
                     !identity.Matches({guid.GetRawValue(), epochs.CurrentLogin(guid), identity.Revision}))
                     break;
                 // A preceding tick can invoke native callbacks. Resolve again

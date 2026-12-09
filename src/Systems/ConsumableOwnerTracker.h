@@ -37,6 +37,12 @@ namespace NaxxramasConsumables
             ~Lease() { Release(); }
 
             explicit operator bool() const { return bool(_slot); }
+            // A lease keeps storage alive even after retirement was requested.
+            // It does not grant permission to start another native callback.
+            bool CanContinue() const
+            {
+                return _slot && _owner->CanContinue(_guid, _slot);
+            }
             Tracker* Get() const { return *this ? _slot->Value.get() : nullptr; }
             void Clear() { if (*this) _slot->Value.reset(); }
 
@@ -121,6 +127,13 @@ namespace NaxxramasConsumables
         }
 
     private:
+        bool CanContinue(Guid guid, std::shared_ptr<Slot> const& slot)
+        {
+            std::lock_guard<std::mutex> guard(_registryMutex);
+            auto itr = _slots.find(guid);
+            return itr != _slots.end() && itr->second == slot && slot->Busy && !slot->Retiring;
+        }
+
         void Release(Guid guid, std::shared_ptr<Slot> slot)
         {
             {
