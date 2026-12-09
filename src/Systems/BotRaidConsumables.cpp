@@ -45,6 +45,7 @@
 // declare an unscoped global GENERAL enumerator.
 #include "WorldBossIpGate.h"
 #include "Group.h"
+#include "GroupReference.h"
 #include "HunterAmmoProvision.h"
 #include "HunterAmmoSelection.h"
 #include "Item.h"
@@ -500,19 +501,33 @@ namespace
         if (!deadPlayer)
             return;
 
-        Group* group = deadPlayer->GetGroup();
-        if (!group)
+        // Capture connected membership at the observed death, not in a later
+        // world tick after group changes. The paired Core snapshot API copies
+        // values and never traverses other live Players on the map worker.
+        auto const snapshot = deadPlayer->GetGroupRef().SnapshotConnectedMemberGuids();
+        if (!snapshot)
+        {
+            LOG_ERROR("scripts", "[Bot Consumables] Invalid connected membership at death; cooldown reset refused.");
+            return;
+        }
+        if (snapshot->empty())
         {
             ConsumableValues.Reset({deadPlayer->GetGUID().GetCounter()});
             return;
         }
 
-        // Preserve the existing native group enumeration. Only GUID values
-        // enter the synchronized container; no Group callbacks under its lock.
         std::vector<ObjectGuid::LowType> members;
-        for (GroupReference* itr = group->GetFirstMember(); itr; itr = itr->next())
-            if (Player* member = itr->GetSource())
-                members.push_back(member->GetGUID().GetCounter());
+        members.reserve(snapshot->size());
+        for (auto raw : *snapshot)
+        {
+            ObjectGuid const guid(static_cast<uint64>(raw));
+            if (!guid.IsPlayer() || guid.IsEmpty())
+            {
+                LOG_ERROR("scripts", "[Bot Consumables] Invalid player identity in connected membership; cooldown reset refused.");
+                return;
+            }
+            members.push_back(guid.GetCounter());
+        }
         ConsumableValues.Reset(members);
     }
 
