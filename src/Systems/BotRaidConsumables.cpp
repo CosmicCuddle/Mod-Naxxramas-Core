@@ -4780,6 +4780,16 @@ public:
                 "[Bot Consumables] Preparation cooldown: ready.");
         }
 
+        if (tracker.PendingTicks.Suspended())
+        {
+            handler->PSendSysMessage(
+                "[Bot Consumables] Suspended profile: {}.",
+                tracker.Profile);
+            handler->SendSysMessage(
+                "[Bot Consumables] Preparation tracking is suspended after an update overflow. Clear or prepare again when ready.");
+            return true;
+        }
+
         uint32 missing =
             CountMissingAuras(
                 master,
