@@ -76,7 +76,20 @@ jobs:
           assert "RemoveAurasDueToSpell(" not in one_shot
           assert "bot->AddAura(pending.SpellId, bot)" in one_shot
           assert "current->GetCasterGUID() != bot->GetGUID()" in one_shot
-          assert "bot->SetAmmo(" not in ammo
+          # Reuse the reviewed provisioning/backup distinction from the source suite.
+          import sys
+          import unittest
+          sys.path.insert(0, str(Path("tests").resolve()))
+          from test_hunter_ammo_consumables import HunterAmmoSafetyContract
+          suite = unittest.TestSuite(
+              HunterAmmoSafetyContract(name) for name in (
+                  "test_no_unapproved_equip_or_quest_minting",
+                  "test_opt_in_default_off_and_bounded_amount",
+              )
+          )
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful():
+              raise SystemExit(1)
           assert "bot->AddItem(chosen.itemId, needed)" in ammo
           print("GFPP and Hunter ammo combined source/default contracts PASS")
           PY
