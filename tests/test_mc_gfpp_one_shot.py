@@ -168,11 +168,52 @@ int main()
         self.assertNotIn("SetStackAmount(", section)
 
     def test_clear_reset_and_logout_cancel_future_actions(self):
+        # Source wiring checks complement, rather than replace, the separate
+        # executable helper composition regression below.
         source = SOURCE.read_text(encoding="utf-8")
         self.assertGreaterEqual(source.count("tracker.FireProtectionOneShots.clear();"), 2)
-        self.assertIn("RaidConsumableTrackers.erase(", source)
-        self.assertIn("OnPlayerLogout(", source)
-        self.assertIn("ProcessOneShotFireProtections(player, tracker, diff);", source)
+        reset = source.split("ResetTracker(", 1)[1].split("static ", 1)[0]
+        self.assertIn("tracker.FireProtectionOneShots.clear();", reset)
+        self.assertIn("tracker.PendingTicks.Reset();", reset)
+        clear = source.split("static bool HandleClearCommand(", 1)[1].split(
+            "static bool HandleConsumablesCommand(", 1)[0]
+        self.assertIn("lease.Retire();", clear)
+        self.assertLess(clear.index("ClearTrackedAuras(master, *lease.Get());"),
+                        clear.rindex("lease.Retire();"))
+        logout = source.split("void OnPlayerLogout(", 1)[1].split(
+            "// Periodic tracking only:", 1)[0]
+        self.assertIn("RaidConsumableTrackers.RequestRetire(guid);", logout)
+        self.assertIn("ConsumableValues.ForgetAlive(guid);", logout)
+        tick = source.split("static void ProcessTrackedUpdate(", 1)[1].split(
+            "void OnPlayerLogout(", 1)[0]
+        self.assertIn("ProcessOneShotFireProtections(player, tracker, diff);", tick)
+        drain = source.split("class NaxxramasCoreBotConsumablesWorldDrain", 1)[1]
+        self.assertLess(drain.index("lease.CanContinue()"),
+                        drain.index("ProcessTrackedUpdate(current, batch.Ticks[i], lease);"))
+
+    def test_standalone_gfpp_retirement_composition(self):
+        # Exercises the production helper headers, not the live game callbacks.
+        compiler = shutil.which("g++")
+        if compiler is None:
+            self.fail("g++ is mandatory for GFPP retirement regression tests")
+        fixture = ROOT / "tests/cs01/gfpp_retirement.cpp"
+        with tempfile.TemporaryDirectory() as temporary:
+            executable = Path(temporary) / "gfpp-retirement"
+            for optimisation in ("-O0", "-O2"):
+                with self.subTest(optimisation=optimisation):
+                    compiled = subprocess.run(
+                        [compiler, "-std=c++17", optimisation, "-DNDEBUG",
+                         "-Wall", "-Wextra", "-Werror", "-pedantic", "-pthread",
+                         "-I", str(HEADER.parent), str(fixture), "-o", str(executable)],
+                        capture_output=True, text=True, timeout=60, check=False,
+                    )
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    result = subprocess.run(
+                        [str(executable)], capture_output=True, text=True,
+                        timeout=12, check=False,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("33 composition checks passed", result.stdout)
 
     def test_only_one_pending_record_for_same_guid(self):
         source = SOURCE.read_text(encoding="utf-8")
