@@ -44,11 +44,36 @@ class HunterAmmoSafetyContract(unittest.TestCase):
         self.assertNotIn("void OnUpdate", PROVISION)
 
     def test_no_unapproved_equip_or_quest_minting(self):
-        for denied in ["SetAmmo(", "RemoveAmmo(", "EquipItem(", "bot->DestroyItem(",
+        for denied in ["RemoveAmmo(", "EquipItem(", "bot->DestroyItem(",
                        "CharacterDatabase.", "WorldDatabase.", "CastSpell(",
                        "AddActionExecutionListener(", "TeleportTo(", "LearnSpell("]:
             with self.subTest(denied=denied):
                 self.assertNotIn(denied, PROVISION)
+        # No ammo selection in the provisioning path. The separate draft
+        # backup selection is default-off, uses already-owned compatible
+        # standard ammo, and must not be treated as an item grant.
+        backup = PROVISION.split("bool TrySelectRaidBackupAmmo(", 1)[1].split(
+            "Result TopUpHunterAmmo(", 1)[0]
+        self.assertEqual(PROVISION.count("SetAmmo("), 1)
+        self.assertEqual(backup.count("SetAmmo("), 1)
+        self.assertIn("bot->SetAmmo(policy.standardItem);", backup)
+        self.assertIn(
+            "NaxxramasCore.BotConsumables.HunterAmmo.Raid.AutoSelectBackup.Enabled = 0",
+            CONFIG,
+        )
+        self.assertIn(
+            '"NaxxramasCore.BotConsumables.HunterAmmo.Raid.AutoSelectBackup.Enabled", false',
+            backup,
+        )
+        for prerequisite in (
+            "(selected && bot->GetItemCount(selected, false))",
+            "!bot->GetItemCount(policy.standardItem, false)",
+            "!RaidAmmoUsable(bot, policy.standardItem, policy, false, 60)",
+        ):
+            self.assertLess(backup.index(prerequisite),
+                            backup.index("bot->SetAmmo(policy.standardItem);"))
+        self.assertNotIn("AddItem(", backup)
+        self.assertNotIn("StoreNewItem(", backup)
         self.assertIn("selectedAmmoId", POLICY)
         self.assertIn("UnsupportedSelectedAmmo", POLICY)
         self.assertIn("vendorFallback", POLICY)
@@ -95,7 +120,9 @@ class HunterAmmoSafetyContract(unittest.TestCase):
         self.assertIn("IsVanillaRaidAmmoProfile(raidProfile, bot->GetMapId())", PROVISION)
         self.assertIn("WorldBossProgressionAllowed(bot)", PROVISION)
         self.assertIn("level != 60 || bot->GetLevel() != 60", PROVISION)
-        self.assertIn("stats, tracker.Profile);", COMMAND)
+        hunter = COMMAND.split("void PrepareHunter(", 1)[1].split(
+            "Pet* pet = bot->GetPet();", 1)[0]
+        self.assertIn("stats, tracker.Profile, &tracker);", hunter)
         self.assertIn("PremiumEligible(policy, selected,", PROVISION)
         self.assertIn("item->ItemLevel == policy.premiumItemLevel", PROVISION)
         self.assertIn("item->ItemLevel <= 60", PROVISION)
