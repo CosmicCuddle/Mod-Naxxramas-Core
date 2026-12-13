@@ -8,7 +8,7 @@
 namespace Plainsrunning
 {
 enum class Rank : uint8_t { None, Basic, Greater };
-enum class Activity : uint8_t { Running, Stationary, Reset };
+enum class Activity : uint8_t { Running, RunningInCombat, Stationary, Reset };
 struct Rules { uint32_t interval, gain, cap, grace, decay; };
 constexpr Rules GetRules(Rank rank, bool swiftTravel = false)
 {
@@ -44,6 +44,14 @@ public:
         if (rank == Rank::None || activity == Activity::Reset) { Clear(); return; }
         if (!elapsed) return;
         Rules const r = GetRules(rank, swiftTravel);
+        if (activity == Activity::RunningInCombat)
+        {
+            // No banked acceleration while fleeing. Actual movement renews Greater grace.
+            _running = 0;
+            if (rank == Rank::Greater) _stopped = 0;
+            else Clear();
+            return;
+        }
         if (activity == Activity::Running)
         {
             if (rank == Rank::Greater) _stopped = 0;
