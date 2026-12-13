@@ -11,6 +11,8 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SpellAuras.h"
+#include "Spell.h"
+#include "SpellInfo.h"
 #include <atomic>
 
 namespace
@@ -71,7 +73,8 @@ Plainsrunning::Rank GetRank(Player const* player)
 bool IsEligible(Player const* player)
 {
     // Conservative until city and general travel eligibility are verified.
-    return player->IsInWorld() && player->IsAlive() && !player->IsInCombat() &&
+    return player->IsInWorld() && player->IsAlive() && (!player->IsInCombat() || GetRank(player) == Plainsrunning::Rank::Greater) &&
+        !player->HasAura(1604) &&
         !player->IsMounted() && !player->IsInFlight() && !player->IsFlying() &&
         !player->IsInWater() && !player->GetVehicle() &&
         !player->IsBeingTeleported() && !player->HasStealthAura() &&
@@ -111,7 +114,7 @@ class PlainsrunningPlayerScript final : public PlayerScript
 {
 public:
     PlainsrunningPlayerScript() : PlayerScript("NaxxramasPlainsrunning", {
-        PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_PLAYER_ENTER_COMBAT,
+        PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_SPELL_CAST, PLAYERHOOK_ON_PLAYER_ENTER_COMBAT,
         PLAYERHOOK_ON_MAP_CHANGED, PLAYERHOOK_ON_BEFORE_LOGOUT,
         PLAYERHOOK_ON_BEFORE_TELEPORT, PLAYERHOOK_ON_MODIFY_TRAINER_OFFER,
         PLAYERHOOK_ON_MODIFY_POSITIVE_RUN_RATE, PLAYERHOOK_CAN_RESET_LEARNED_SPELL,
@@ -136,6 +139,7 @@ public:
         auto* state = player->CustomData.GetDefault<TravelState>(StateKey);
         Plainsrunning::TravelSample sample;
         sample.rank = rank;
+        sample.inCombat = player->IsInCombat();
         uint32 const currentForm = uint32(player->GetShapeshiftForm());
         sample.restrictedForm = currentForm == 1 || currentForm == 16 ? currentForm : 0;
         sample.swiftTravel = Plainsrunning::IsSwiftTravel(rank, uint32(player->GetShapeshiftForm()));
@@ -220,7 +224,16 @@ public:
         // Clear any saved display aura even when the feature is disabled.
         SyncMomentumAura(player, 0);
     }
-    void OnPlayerEnterCombat(Player* player, Unit*) override { Clear(player); }
+    void OnPlayerEnterCombat(Player* player, Unit*) override
+    {
+        if (GetRank(player) != Plainsrunning::Rank::Greater)
+            Clear(player);
+    }
+    void OnPlayerSpellCast(Player* player, Spell* spell, bool) override
+    {
+        if (spell && !spell->IsTriggered() && !spell->GetSpellInfo()->IsPositive())
+            Clear(player);
+    }
     void OnPlayerMapChanged(Player* player) override { Clear(player); }
     void OnPlayerBeforeLogout(Player* player) override { Clear(player); }
 
@@ -252,7 +265,7 @@ class PlainsrunningUnitScript final : public UnitScript
 {
 public:
     PlainsrunningUnitScript() : UnitScript("NaxxramasPlainsrunningReset", true,
-        { UNITHOOK_ON_DAMAGE, UNITHOOK_ON_UNIT_DEATH }) { }
+        { UNITHOOK_ON_DAMAGE, UNITHOOK_ON_UNIT_DEATH, UNITHOOK_ON_AURA_APPLY }) { }
 
     void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
     {
@@ -261,9 +274,18 @@ public:
             return;
         if (victim)
             if (Player* player = victim->ToPlayer())
-                Clear(player);
+                if (GetRank(player) != Plainsrunning::Rank::Greater)
+                    Clear(player);
         if (attacker && attacker != victim)
             if (Player* player = attacker->ToPlayer())
+                Clear(player);
+    }
+
+    void OnAuraApply(Unit* unit, Aura* aura) override
+    {
+        // Use the native Daze result; never roll our own Daze chance.
+        if (unit && aura && aura->GetId() == 1604)
+            if (Player* player = unit->ToPlayer())
                 Clear(player);
     }
 
