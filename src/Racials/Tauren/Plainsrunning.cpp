@@ -72,6 +72,10 @@ Plainsrunning::Rank GetRank(Player const* player)
 
 bool IsEligible(Player const* player)
 {
+    // GetVictim is the active attack target, not the selected UI target.
+    // Greater cannot retain momentum after initiating an attack, even before a hit.
+    if (GetRank(player) == Plainsrunning::Rank::Greater && player->GetVictim())
+        return false;
     // Conservative until city and general travel eligibility are verified.
     return player->IsInWorld() && player->IsAlive() && (!player->IsInCombat() || GetRank(player) == Plainsrunning::Rank::Greater) &&
         !player->HasAura(1604) &&
@@ -278,7 +282,10 @@ public:
                     Clear(player);
         if (attacker && attacker != victim)
             if (Player* player = attacker->ToPlayer())
-                Clear(player);
+                // Greater resets on active attacks or deliberate harmful casts,
+                // not incidental reflected damage or existing periodic effects.
+                if (GetRank(player) != Plainsrunning::Rank::Greater || player->GetVictim())
+                    Clear(player);
     }
 
     void OnAuraApply(Unit* unit, Aura* aura) override
