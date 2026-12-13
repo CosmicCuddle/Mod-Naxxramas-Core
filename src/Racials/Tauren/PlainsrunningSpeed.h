@@ -33,6 +33,14 @@ constexpr bool IsSwiftTravel(Rank rank, uint32_t form)
     return rank == Rank::Greater && form == 3;
 }
 
+// Display only: retain fractional speed internally. Clamp before conversion.
+constexpr uint32_t DisplayStacks(Rank rank, uint32_t halfPoints, bool swiftTravel = false)
+{
+    uint32_t const capped = std::min(halfPoints, GetRules(rank, swiftTravel && rank == Rank::Greater).cap);
+    uint32_t const perStack = rank == Rank::Basic ? 6u : 8u;
+    return capped && capped < perStack ? 1u : capped / perStack;
+}
+
 // Apply BEFORE native normalization, slows and minimum-speed rules.
 // nativeRate includes the native positive aura composition. Select the
 // stronger bonus rather than add or multiply. A disallowed travel state

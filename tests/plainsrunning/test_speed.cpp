@@ -56,5 +56,25 @@ int main()
     rate(ComposeRunRate(1.0f,Rank::Basic,true,m.BonusHalfPoints()),1.005f,"model connection");
     m.Advance(Rank::Basic,Activity::Reset,0);
     rate(ComposeRunRate(1.0f,Rank::Basic,true,m.BonusHalfPoints()),1.0f,"model reset");
+    // Exhaustive display boundaries for every reachable half-point value.
+    for (Rank rank : {Rank::Basic, Rank::Greater, Rank::None})
+        for (bool swift : {false, true})
+        {
+            uint32_t cap = rank == Rank::Basic ? 30u : rank == Rank::Greater ? (swift ? 40u : 120u) : 0u;
+            uint32_t maxStacks = rank == Rank::Basic ? 5u : rank == Rank::Greater ? (swift ? 5u : 15u) : 0u;
+            uint32_t prev = 0;
+            for (uint32_t p = 0; p <= cap; ++p)
+            {
+                auto stacks = DisplayStacks(rank, p, swift);
+                check(stacks >= prev && stacks <= maxStacks, "display monotonic and bounded");
+                check((stacks == 0) == (p == 0), "display active iff momentum");
+                check((stacks == maxStacks) == (p == cap), "final stack only at cap");
+                if (p && rank != Rank::None)
+                    check(stacks == std::max(1u, p / (rank == Rank::Basic ? 6u : 8u)), "display threshold");
+                prev = stacks;
+            }
+            check(DisplayStacks(rank, UINT32_MAX, swift) == maxStacks, "display clamps excessive points");
+        }
+    check(DisplayStacks(SelectFormRank(Rank::Greater, 1), 30)==5, "cat uses basic display");
     std::cout << checks << " checks passed\n";
 }
