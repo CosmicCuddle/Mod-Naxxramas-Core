@@ -18,7 +18,7 @@ void test(Rank rank)
     m.Advance(rank, Activity::Running,r.interval); expect(m,r.cap,"cap");
     m.Advance(rank, Activity::Running,UINT32_MAX); expect(m,r.cap,"saturation");
     m.Advance(rank, Activity::Stationary,r.grace); expect(m,r.cap,"grace");
-    m.Advance(rank, Activity::Stationary,999); expect(m,rank == Rank::Greater ? r.cap-1 : r.cap,"before decay");
+    m.Advance(rank, Activity::Stationary,999); expect(m,r.cap-1,"before decay");
     m.Advance(rank, Activity::Stationary,1); expect(m,r.cap-r.decay,"first decay");
     m.Advance(rank, Activity::Stationary,(r.cap/r.decay-1)*1000); expect(m,0,"zero");
     m.Advance(rank, Activity::Stationary,UINT32_MAX); expect(m,0,"long stop");
@@ -63,5 +63,14 @@ int main()
     bands.Advance(Rank::Greater,Activity::Stationary,5000); expect(bands,80,"second band");
     bands.Advance(Rank::Greater,Activity::Stationary,2500); expect(bands,60,"third band");
     bands.Advance(Rank::Greater,Activity::Stationary,2188); expect(bands,0,"progressive zero");
+    Momentum basic; basic.Advance(Rank::Basic,Activity::Running,120000);
+    basic.Advance(Rank::Basic,Activity::RunningInCombat,1000); expect(basic,28,"basic combat immediate decay");
+    basic.Advance(Rank::Basic,Activity::RunningInCombat,9000); expect(basic,10,"basic combat first band");
+    basic.Advance(Rank::Basic,Activity::RunningInCombat,2500); expect(basic,0,"basic combat zero");
+    basic.Advance(Rank::Basic,Activity::RunningInCombat,120000); expect(basic,0,"basic cannot build in combat");
+    basic.Advance(Rank::Basic,Activity::Running,120000);
+    basic.Advance(Rank::Basic,Activity::Stationary,5000); expect(basic,30,"basic stationary grace");
+    basic.Advance(Rank::Basic,Activity::Stationary,10000); expect(basic,10,"basic stationary first band");
+    basic.Advance(Rank::Basic,Activity::Stationary,2500); expect(basic,0,"basic stationary zero");
     std::cout << checks << " checks passed\n";
 }
