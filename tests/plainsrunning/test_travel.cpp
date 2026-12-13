@@ -1,0 +1,46 @@
+#include "PlainsrunningTravel.h"
+#include <iostream>
+#include <stdexcept>
+#include <limits>
+using namespace Plainsrunning;
+unsigned checks = 0;
+void check(bool ok, char const* name) { if (!ok) throw std::runtime_error(name); ++checks; }
+void tick(Travel& t, TravelSample& s, unsigned n, float distance = 0) { for (unsigned i=0; i<n; ++i) {s.x += distance; t.Advance(s,250);} }
+int main() {
+    Travel t; TravelSample s; s.rank=Rank::Basic; s.eligible=true; s.groundIntent=true;
+    t.Advance(s,0); tick(t,s,16); check(t.BonusHalfPoints()==0,"running in place");
+    tick(t,s,16,1); check(t.BonusHalfPoints()==1,"actual ground movement");
+    tick(t,s,16*29,1); check(t.BonusHalfPoints()==30,"basic cap");
+    s.airborne=true; tick(t,s,24,1); check(t.BonusHalfPoints()==30,"jump holds momentum");
+    s.airborne=false; s.groundIntent=false; tick(t,s,20); check(t.BonusHalfPoints()==30,"stationary grace");
+    tick(t,s,4); check(t.BonusHalfPoints()==24,"stationary decay");
+    s.groundIntent=false; tick(t,s,4,1); check(t.BonusHalfPoints()==18,"external movement decays");
+    s.groundIntent=true; tick(t,s,16,1); check(t.BonusHalfPoints()==19,"resume remaining");
+    s.map=1; t.Advance(s,250); check(t.BonusHalfPoints()==0,"map reset");
+    tick(t,s,16,1); check(t.BonusHalfPoints()==1,"regain");
+    s.eligible=false; t.Advance(s,0); check(t.BonusHalfPoints()==0,"ineligible reset");
+    s.eligible=true; t.Advance(s,0); tick(t,s,16,1); check(t.BonusHalfPoints()==1,"regain after reset");
+    s.x+=1000; t.Advance(s,250); check(t.BonusHalfPoints()==0,"discontinuity reset");
+    tick(t,s,16,1); check(t.BonusHalfPoints()==1,"regain after discontinuity");
+    t.Advance(s,3000); check(t.BonusHalfPoints()==0,"stale update reset");
+    t.Advance(s,0); tick(t,s,16,1); check(t.BonusHalfPoints()==1,"regain after stale");
+    s.rank=Rank::Greater; t.Advance(s,0); check(t.BonusHalfPoints()==0,"rank reset");
+    tick(t,s,20,1); check(t.BonusHalfPoints()==4,"greater step");
+    s.x=std::numeric_limits<float>::quiet_NaN(); t.Advance(s,0); check(t.BonusHalfPoints()==0,"non-finite reset");
+    // External displacement without active running cannot renew grace.
+    Travel carrier; TravelSample a; a.rank=Rank::Greater; a.eligible=true; a.groundIntent=true;
+    carrier.Advance(a,0); tick(carrier,a,600,1); check(carrier.BonusHalfPoints()==120,"greater cap before external movement");
+    a.groundIntent=false; tick(carrier,a,120,5); check(carrier.BonusHalfPoints()==120,"stationary carrier 30s grace");
+    tick(carrier,a,20,5); check(carrier.BonusHalfPoints()==100,"stationary carrier 35s 50 percent");
+    tick(carrier,a,20,5); check(carrier.BonusHalfPoints()==80,"stationary carrier 40s 40 percent");
+    tick(carrier,a,80,5); check(carrier.BonusHalfPoints()==0,"stationary carrier 60s zero");
+    a.groundIntent=true; a.x+=100; carrier.Advance(a,250); check(carrier.BonusHalfPoints()==0,"discontinuous running sample gives no gain");
+    tick(carrier,a,19,1); check(carrier.BonusHalfPoints()==0,"no premature gain after exit");
+    tick(carrier,a,1,1); check(carrier.BonusHalfPoints()==4,"normal gain after exit");
+    Travel shortStop; a.groundIntent=true; shortStop.Advance(a,0); tick(shortStop,a,19,1);
+    a.groundIntent=false; a.x+=1; shortStop.Advance(a,100);
+    a.groundIntent=true; a.x+=1; shortStop.Advance(a,150);
+    check(shortStop.BonusHalfPoints()==0,"subsample stop cannot complete running interval");
+    tick(shortStop,a,20,1); check(shortStop.BonusHalfPoints()==4,"gain resumes after short stop");
+    std::cout << checks << " checks passed\n";
+}
