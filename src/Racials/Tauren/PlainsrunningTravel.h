@@ -1,0 +1,86 @@
+#ifndef NAXXRAMAS_PLAINSRUNNING_TRAVEL_H
+#define NAXXRAMAS_PLAINSRUNNING_TRAVEL_H
+#include "PlainsrunningSpeed.h"
+#include <cmath>
+
+// Native Core integration candidate. Credit: CosmicCuddle.
+namespace Plainsrunning
+{
+struct TravelSample
+{
+    Rank rank = Rank::None;
+    bool eligible = false;
+    bool groundIntent = false;
+    bool airborne = false;
+    uint32_t map = 0;
+    float x = 0, y = 0;
+};
+
+// Sample observed horizontal displacement, not input alone. Caller is responsible
+// for authoritative eligibility, active locomotion classification and event resets.
+class Travel
+{
+public:
+    void Clear() { _momentum.Clear(); _initialized = false; _elapsed = 0; _rank = Rank::None; _stationaryDuringSample = false; }
+    uint32_t BonusHalfPoints() const { return _momentum.BonusHalfPoints(); }
+    Rank CurrentRank() const { return _rank; }
+    bool Advance(TravelSample const& sample, uint32_t elapsed)
+    {
+        uint32_t const before = BonusHalfPoints();
+        Rank const priorRank = _rank;
+        if (!sample.eligible || sample.rank == Rank::None || !std::isfinite(sample.x) || !std::isfinite(sample.y))
+        {
+            Clear();
+            return before != 0 || priorRank != Rank::None;
+        }
+        if (!_initialized || _rank != sample.rank || _map != sample.map)
+        {
+            Clear();
+            _initialized = true;
+            _rank = sample.rank;
+            _map = sample.map;
+            _x = sample.x; _y = sample.y;
+            _stationaryDuringSample = false;
+            return before != 0 || priorRank != _rank;
+        }
+        // Do not award travel for a stale/large update or a jump in position.
+        // Limit is provisional; real Core movement/teleport events must clear state.
+        if (elapsed > 2000)
+        {
+            Clear();
+            return before != 0 || priorRank != Rank::None;
+        }
+        // Sample over 250 ms to avoid treating gaps between movement packets as stops.
+        // Any observed stationary interval interrupts continuous running.
+        // No elevator identity or separate timer is needed.
+        _stationaryDuringSample |= !sample.groundIntent && !sample.airborne;
+        _elapsed += elapsed;
+        if (_elapsed < 250)
+            return false;
+        double const dx = double(sample.x) - _x, dy = double(sample.y) - _y;
+        double const distance = std::hypot(dx, dy);
+        uint32_t const dt = _elapsed;
+        _elapsed = 0; _x = sample.x; _y = sample.y;
+        bool const stationaryWindow = _stationaryDuringSample;
+        _stationaryDuringSample = false;
+        if (stationaryWindow)
+            _momentum.Advance(_rank, Activity::Stationary, dt);
+        else if (distance > 20.0 * dt / 1000.0 + 2.0)
+            _momentum.Advance(_rank, Activity::Reset, 0);
+        else if (sample.airborne)
+            return false; // Hold existing momentum; do not grant travel while airborne.
+        else if (sample.groundIntent && distance >= 0.05)
+            _momentum.Advance(_rank, Activity::Running, dt);
+        else
+            _momentum.Advance(_rank, Activity::Stationary, dt);
+        return before != BonusHalfPoints();
+    }
+private:
+    Momentum _momentum;
+    Rank _rank = Rank::None;
+    bool _initialized = false, _stationaryDuringSample = false;
+    uint32_t _map = 0, _elapsed = 0;
+    float _x = 0, _y = 0;
+};
+}
+#endif

@@ -1,0 +1,209 @@
+// Naxxramas Core - Plainsrunning development candidate. Credit: CosmicCuddle.
+// Requires the separate generic run-speed hook in AzerothCore.
+#include "PlainsrunningTravel.h"
+#include "PlainsrunningTrainerPolicy.h"
+#include "Config.h"
+#include "Creature.h"
+#include "Map.h"
+#include "Player.h"
+#include "ScriptMgr.h"
+#include "SpellAuras.h"
+#include <atomic>
+
+namespace
+{
+// Startup-only setting: a restart is required to change this value.
+std::atomic<bool> FeatureEnabled{Plainsrunning::DefaultEnabled};
+bool IsEnabled() { return FeatureEnabled.load(); }
+
+bool HasPermanentGreater(Player const* player)
+{
+    auto const& spells = player->GetSpellMap();
+    auto const it = spells.find(Plainsrunning::GreaterSpell);
+    return it != spells.end() && it->second->State != PLAYERSPELL_REMOVED &&
+        it->second->State != PLAYERSPELL_TEMPORARY && it->second->specMask != 0;
+}
+
+constexpr char StateKey[] = "NaxxramasCore.Plainsrunning.Travel";
+struct TravelState : DataMap::Base
+{
+    Plainsrunning::Travel travel;
+};
+
+Plainsrunning::Rank GetRank(Player const* player)
+{
+    return Plainsrunning::SelectRank(IsEnabled(),
+        player->getRace(true) == RACE_TAUREN,
+        player->HasSpell(Plainsrunning::BasicSpell),
+        player->HasSpell(Plainsrunning::GreaterSpell));
+}
+
+bool IsEligible(Player const* player)
+{
+    // Conservative until city and general travel eligibility are verified.
+    return player->IsInWorld() && player->IsAlive() && !player->IsInCombat() &&
+        !player->IsMounted() && !player->IsInFlight() && !player->IsFlying() &&
+        !player->IsInWater() && !player->GetVehicle() &&
+        !player->IsBeingTeleported() && !player->HasStealthAura() &&
+        player->GetShapeshiftForm() == FORM_NONE && player->FindMap() &&
+        !player->FindMap()->Instanceable() && player->IsOutdoors();
+}
+
+constexpr uint32 MomentumAura = 90069;
+
+void SyncMomentumAura(Player* player, uint32 points)
+{
+    if (!points)
+    {
+        player->RemoveAurasDueToSpell(MomentumAura);
+        return;
+    }
+    Aura* aura = player->GetAura(MomentumAura);
+    if (!aura)
+        aura = player->AddAura(MomentumAura, player);
+    if (aura && aura->GetStackAmount() != points)
+        aura->SetStackAmount(static_cast<uint8>(points));
+}
+
+void Clear(Player* player)
+{
+    auto* state = player->CustomData.Get<TravelState>(StateKey);
+    if (!state)
+        return;
+    SyncMomentumAura(player, 0);
+    bool const changed = state->travel.BonusHalfPoints() != 0;
+    player->CustomData.Erase(StateKey);
+    if (changed && player->IsInWorld())
+        player->UpdateSpeed(MOVE_RUN, true);
+}
+
+class PlainsrunningPlayerScript final : public PlayerScript
+{
+public:
+    PlainsrunningPlayerScript() : PlayerScript("NaxxramasPlainsrunning", {
+        PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_PLAYER_ENTER_COMBAT,
+        PLAYERHOOK_ON_MAP_CHANGED, PLAYERHOOK_ON_BEFORE_LOGOUT,
+        PLAYERHOOK_ON_BEFORE_TELEPORT, PLAYERHOOK_ON_MODIFY_TRAINER_OFFER,
+        PLAYERHOOK_ON_MODIFY_POSITIVE_RUN_RATE, PLAYERHOOK_CAN_RESET_LEARNED_SPELL }) { }
+
+    void OnPlayerUpdate(Player* player, uint32 elapsed) override
+    {
+        auto const rank = GetRank(player);
+        if (rank == Plainsrunning::Rank::None || !IsEligible(player))
+        {
+            Clear(player);
+            return;
+        }
+        auto* state = player->CustomData.GetDefault<TravelState>(StateKey);
+        Plainsrunning::TravelSample sample;
+        sample.rank = rank;
+        sample.eligible = true;
+        // Carrier motion is not character locomotion, regardless of object identity.
+        sample.groundIntent = !player->GetTransport() && !player->IsWalking() && player->HasUnitMovementFlag(
+            MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_STRAFE_LEFT | MOVEMENTFLAG_STRAFE_RIGHT);
+        sample.airborne = !player->GetTransport() && player->IsFalling();
+        sample.map = player->GetMapId();
+        sample.x = player->GetPositionX();
+        sample.y = player->GetPositionY();
+        if (state->travel.Advance(sample, elapsed))
+            player->UpdateSpeed(MOVE_RUN, true);
+        SyncMomentumAura(player, state->travel.BonusHalfPoints());
+    }
+
+    void OnPlayerModifyPositiveRunRate(Player const* player, float& rate) override
+    {
+        auto const rank = GetRank(player);
+        if (rank == Plainsrunning::Rank::None)
+            return;
+        auto const* state = player->CustomData.Get<TravelState>(StateKey);
+        if (state && rank == state->travel.CurrentRank())
+            rate = Plainsrunning::ComposeRunRate(rate, rank, IsEligible(player),
+                state->travel.BonusHalfPoints());
+    }
+
+    void OnPlayerModifyTrainerOffer(Player const* player, Creature const* trainer,
+        uint32 spell, uint32 baseCost, bool buying, bool& allowed, int32& cost,
+        bool& verifyDirectLearning) override
+    {
+        if (spell != Plainsrunning::GreaterSpell)
+            return;
+        bool const tauren = player->getRace(true) == RACE_TAUREN;
+        bool const permitted = buying ? Plainsrunning::CanBuyTraining(spell, trainer->GetEntry(),
+            tauren, IsEnabled(), player->GetLevel(),
+            player->HasSpell(Plainsrunning::BasicSpell), player->HasSpell(Plainsrunning::GreaterSpell)) :
+            Plainsrunning::CanListTraining(spell, trainer->GetEntry(), tauren, IsEnabled());
+        allowed = allowed && permitted;
+        cost = Plainsrunning::TrainingCost(spell, baseCost, 1.0f);
+        verifyDirectLearning = true;
+    }
+
+    bool OnPlayerCanResetLearnedSpell(Player const* player, uint32 spell) override
+    {
+        return !Plainsrunning::PreservePurchasedRankOnReset(spell, HasPermanentGreater(player));
+    }
+
+    void OnPlayerLogin(Player* player) override
+    {
+        Clear(player);
+        // Clear any saved display aura even when the feature is disabled.
+        SyncMomentumAura(player, 0);
+    }
+    void OnPlayerEnterCombat(Player* player, Unit*) override { Clear(player); }
+    void OnPlayerMapChanged(Player* player) override { Clear(player); }
+    void OnPlayerBeforeLogout(Player* player) override { Clear(player); }
+
+    bool OnPlayerBeforeTeleport(Player* player, uint32, float, float, float, float,
+        uint32, Unit*) override
+    {
+        // Conservative reset at the pre-teleport hook; never veto a teleport.
+        Clear(player);
+        return true;
+    }
+};
+
+class PlainsrunningWorldScript final : public WorldScript
+{
+public:
+    PlainsrunningWorldScript() : WorldScript("NaxxramasPlainsrunningConfig", { WORLDHOOK_ON_STARTUP }) { }
+
+    void OnStartup() override
+    {
+        FeatureEnabled.store(sConfigMgr->GetOption<bool>(
+            "NaxxramasCore.Plainsrunning.Enabled", Plainsrunning::DefaultEnabled));
+    }
+};
+
+class PlainsrunningUnitScript final : public UnitScript
+{
+public:
+    PlainsrunningUnitScript() : UnitScript("NaxxramasPlainsrunningReset", true,
+        { UNITHOOK_ON_DAMAGE, UNITHOOK_ON_UNIT_DEATH }) { }
+
+    void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
+    {
+        // No damage modification. This hook is before final damage resolution.
+        if (!damage || !IsEnabled())
+            return;
+        if (victim)
+            if (Player* player = victim->ToPlayer())
+                Clear(player);
+        if (attacker && attacker != victim)
+            if (Player* player = attacker->ToPlayer())
+                Clear(player);
+    }
+
+    void OnUnitDeath(Unit* unit, Unit*) override
+    {
+        if (unit)
+            if (Player* player = unit->ToPlayer())
+                Clear(player);
+    }
+};
+}
+
+void AddTaurenPlainsrunningScripts()
+{
+    new PlainsrunningWorldScript();
+    new PlainsrunningPlayerScript();
+    new PlainsrunningUnitScript();
+}
