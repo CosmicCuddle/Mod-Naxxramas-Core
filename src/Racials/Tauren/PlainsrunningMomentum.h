@@ -10,11 +10,11 @@ namespace Plainsrunning
 enum class Rank : uint8_t { None, Basic, Greater };
 enum class Activity : uint8_t { Running, Stationary, Reset };
 struct Rules { uint32_t interval, gain, cap, grace, decay; };
-constexpr Rules GetRules(Rank rank)
+constexpr Rules GetRules(Rank rank, bool swiftTravel = false)
 {
     // Bonus units are half percentage points, times are milliseconds.
     return rank == Rank::Basic ? Rules{4000,1,30,5000,6} :
-           rank == Rank::Greater ? Rules{5000,4,120,30000,4} : Rules{0,0,0,0,0};
+           rank == Rank::Greater ? (swiftTravel ? Rules{3000,8,40,30000,4} : Rules{5000,4,120,30000,4}) : Rules{0,0,0,0,0};
 }
 class Momentum
 {
@@ -25,12 +25,13 @@ public:
     // An uninterrupted gain interval renews grace; short movement taps do not.
     // The candidate intentionally discards partial gain progress on stopping.
     // This policy must be reviewed before integration.
-    void Advance(Rank rank, Activity activity, uint32_t elapsed)
+    void Advance(Rank rank, Activity activity, uint32_t elapsed, bool swiftTravel = false)
     {
-        if (rank != _rank) { Clear(); _rank = rank; }
+        swiftTravel = swiftTravel && rank == Rank::Greater;
+        if (rank != _rank || swiftTravel != _swiftTravel) { Clear(); _rank = rank; _swiftTravel = swiftTravel; }
         if (rank == Rank::None || activity == Activity::Reset) { Clear(); return; }
         if (!elapsed) return;
-        Rules const r = GetRules(rank);
+        Rules const r = GetRules(rank, swiftTravel);
         if (activity == Activity::Running)
         {
             uint64_t total = uint64_t(_running) + elapsed;
@@ -56,6 +57,7 @@ public:
     }
 private:
     Rank _rank = Rank::None;
+    bool _swiftTravel = false;
     uint32_t _bonus = 0, _running = 0, _stopped = 0;
 };
 }

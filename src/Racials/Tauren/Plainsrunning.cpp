@@ -136,6 +136,7 @@ public:
         auto* state = player->CustomData.GetDefault<TravelState>(StateKey);
         Plainsrunning::TravelSample sample;
         sample.rank = rank;
+        sample.swiftTravel = Plainsrunning::IsSwiftTravel(rank, uint32(player->GetShapeshiftForm()));
         sample.eligible = true;
         // Carrier motion is not character locomotion, regardless of object identity.
         sample.groundIntent = !player->GetTransport() && !player->IsWalking() && player->HasUnitMovementFlag(
@@ -148,10 +149,10 @@ public:
             player->UpdateSpeed(MOVE_RUN, true);
         SyncMomentumAura(player, state->travel.BonusHalfPoints());
         if (diagnostic)
-            LOG_INFO("server.worldserver", "Plainsrunning diagnostic: ground={} forward={} strafeLeft={} strafeRight={} walking={} transport={} airborne={} elapsed={} pendingMs={} windowDistance={} halfPoints={} aura={}",
+            LOG_INFO("server.worldserver", "Plainsrunning diagnostic: ground={} forward={} strafeLeft={} strafeRight={} walking={} transport={} airborne={} elapsed={} pendingMs={} windowDistance={} swiftTravel={} halfPoints={} aura={}",
                 sample.groundIntent, player->HasUnitMovementFlag(MOVEMENTFLAG_FORWARD), player->HasUnitMovementFlag(MOVEMENTFLAG_STRAFE_LEFT),
                 player->HasUnitMovementFlag(MOVEMENTFLAG_STRAFE_RIGHT), player->IsWalking(), bool(player->GetTransport()), sample.airborne, elapsed,
-                state->travel.PendingMs(), state->travel.LastWindowDistance(), state->travel.BonusHalfPoints(), bool(player->GetAura(MomentumAura)));
+                state->travel.PendingMs(), state->travel.LastWindowDistance(), sample.swiftTravel, state->travel.BonusHalfPoints(), bool(player->GetAura(MomentumAura)));
     }
 
     void OnPlayerModifyPositiveRunRate(Player const* player, float& rate) override
@@ -160,9 +161,10 @@ public:
         if (rank == Plainsrunning::Rank::None)
             return;
         auto const* state = player->CustomData.Get<TravelState>(StateKey);
-        if (state && rank == state->travel.CurrentRank())
+        bool const swiftTravel = Plainsrunning::IsSwiftTravel(rank, uint32(player->GetShapeshiftForm()));
+        if (state && rank == state->travel.CurrentRank() && swiftTravel == state->travel.SwiftTravel())
             rate = Plainsrunning::ComposeRunRate(rate, rank, IsEligible(player),
-                state->travel.BonusHalfPoints());
+                state->travel.BonusHalfPoints(), swiftTravel);
     }
 
     void OnPlayerModifyTrainerOffer(Player const* player, Creature const* trainer,

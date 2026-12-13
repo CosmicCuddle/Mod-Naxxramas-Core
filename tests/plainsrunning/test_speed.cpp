@@ -26,8 +26,16 @@ int main()
     for (uint32_t form : {2u,4u,5u,8u,16u,27u,29u,31u,99u})
         check(SelectFormRank(Rank::Greater,form)==Rank::None,"blocked form");
     rate(ComposeRunRate(1.4f,SelectFormRank(Rank::Basic,3),true,30),1.4f,"travel basic native floor");
-    rate(ComposeRunRate(1.4f,SelectFormRank(Rank::Greater,3),true,80),1.4f,"travel greater threshold");
-    rate(ComposeRunRate(1.4f,SelectFormRank(Rank::Greater,3),true,120),1.6f,"travel greater nonstacked cap");
+    check(IsSwiftTravel(Rank::Greater,3),"swift travel profile");
+    check(!IsSwiftTravel(Rank::Basic,3),"basic travel ordinary profile");
+    check(!IsSwiftTravel(Rank::Greater,0),"normal greater ordinary profile");
+    rate(ComposeRunRate(1.4f,Rank::Greater,true,0,true),1.4f,"travel greater starts native");
+    rate(ComposeRunRate(1.4f,Rank::Greater,true,8,true),1.44f,"travel greater first step");
+    rate(ComposeRunRate(1.4f,Rank::Greater,true,40,true),1.6f,"travel greater nonstacked cap");
+    rate(ComposeRunRate(1.4f,Rank::Greater,true,120,true),1.6f,"travel clamps excess momentum");
+    rate(ComposeRunRate(1.7f,Rank::Greater,true,40,true),1.7f,"independent stronger native speed");
+    rate(ComposeRunRate(1.4f,Rank::Greater,false,40,true),1.4f,"travel ineligible native only");
+    rate(ComposeRunRate(1.4f,Rank::Basic,true,30,true),1.4f,"basic cannot use swift profile");
     rate(ComposeRunRate(1.0f,SelectFormRank(Rank::Greater,1),true,120),1.15f,"cat effective basic cap");
     rate(ComposeRunRate(1.3f,SelectFormRank(Rank::Greater,1),true,120),1.3f,"cat native talent preserved");
     rate(ComposeRunRate(1.0f,Rank::Basic,true,1),1.005f,"fractional");

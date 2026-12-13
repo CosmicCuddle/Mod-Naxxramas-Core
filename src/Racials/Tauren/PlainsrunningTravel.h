@@ -14,6 +14,7 @@ struct TravelSample
     bool airborne = false;
     uint32_t map = 0;
     float x = 0, y = 0;
+    bool swiftTravel = false;
 };
 
 // Sample observed horizontal displacement, not input alone. Caller is responsible
@@ -21,9 +22,10 @@ struct TravelSample
 class Travel
 {
 public:
-    void Clear() { _momentum.Clear(); _initialized = false; _elapsed = 0; _rank = Rank::None; _stationaryDuringSample = false; _lastWindowDistance = 0; }
+    void Clear() { _momentum.Clear(); _initialized = false; _elapsed = 0; _rank = Rank::None; _swiftTravel = false; _stationaryDuringSample = false; _lastWindowDistance = 0; }
     uint32_t BonusHalfPoints() const { return _momentum.BonusHalfPoints(); }
     Rank CurrentRank() const { return _rank; }
+    bool SwiftTravel() const { return _swiftTravel; }
     uint32_t PendingMs() const { return _elapsed; }
     double LastWindowDistance() const { return _lastWindowDistance; }
     bool Advance(TravelSample const& sample, uint32_t elapsed)
@@ -35,11 +37,13 @@ public:
             Clear();
             return before != 0 || priorRank != Rank::None;
         }
-        if (!_initialized || _rank != sample.rank || _map != sample.map)
+        bool const swiftTravel = sample.swiftTravel && sample.rank == Rank::Greater;
+        if (!_initialized || _rank != sample.rank || _swiftTravel != swiftTravel || _map != sample.map)
         {
             Clear();
             _initialized = true;
             _rank = sample.rank;
+            _swiftTravel = swiftTravel;
             _map = sample.map;
             _x = sample.x; _y = sample.y;
             _stationaryDuringSample = false;
@@ -72,21 +76,21 @@ public:
         bool const stationaryWindow = _stationaryDuringSample;
         _stationaryDuringSample = false;
         if (stationaryWindow)
-            _momentum.Advance(_rank, Activity::Stationary, dt);
+            _momentum.Advance(_rank, Activity::Stationary, dt, _swiftTravel);
         else if (distance > 20.0 * dt / 1000.0 + 2.0)
-            _momentum.Advance(_rank, Activity::Reset, 0);
+            _momentum.Advance(_rank, Activity::Reset, 0, _swiftTravel);
         else if (sample.airborne)
             return false; // Hold existing momentum; do not grant travel while airborne.
         else if (sample.groundIntent && distance >= 0.05)
-            _momentum.Advance(_rank, Activity::Running, dt);
+            _momentum.Advance(_rank, Activity::Running, dt, _swiftTravel);
         else
-            _momentum.Advance(_rank, Activity::Stationary, dt);
+            _momentum.Advance(_rank, Activity::Stationary, dt, _swiftTravel);
         return before != BonusHalfPoints();
     }
 private:
     Momentum _momentum;
     Rank _rank = Rank::None;
-    bool _initialized = false, _stationaryDuringSample = false;
+    bool _initialized = false, _stationaryDuringSample = false, _swiftTravel = false;
     uint32_t _map = 0, _elapsed = 0;
     float _x = 0, _y = 0;
     double _lastWindowDistance = 0;

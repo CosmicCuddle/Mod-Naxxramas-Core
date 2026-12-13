@@ -28,16 +28,24 @@ constexpr Rank SelectFormRank(Rank learned, uint32_t form)
     }
 }
 
+constexpr bool IsSwiftTravel(Rank rank, uint32_t form)
+{
+    return rank == Rank::Greater && form == 3;
+}
+
 // Apply BEFORE native normalization, slows and minimum-speed rules.
 // nativeRate includes the native positive aura composition. Select the
 // stronger bonus rather than add or multiply. A disallowed travel state
 // must contribute no momentum, even if a previously stored bonus exists.
-constexpr float ComposeRunRate(float nativeRate, Rank rank, bool eligible, uint32_t halfPoints)
+constexpr float ComposeRunRate(float nativeRate, Rank rank, bool eligible, uint32_t halfPoints, bool swiftTravel = false)
 {
     if (!eligible || rank == Rank::None || halfPoints == 0)
         return nativeRate;
-    uint32_t capped = std::min(halfPoints, GetRules(rank).cap);
-    float const candidate = 1.0f + static_cast<float>(capped) / 200.0f;
+    swiftTravel = swiftTravel && rank == Rank::Greater;
+    uint32_t capped = std::min(halfPoints, GetRules(rank, swiftTravel).cap);
+    // Travel momentum measures only the extra 0–20 percentage points above the native form's 40%.
+    // Never add to other native modifiers; preserve stronger native bonuses.
+    float const candidate = (swiftTravel ? 1.4f : 1.0f) + static_cast<float>(capped) / 200.0f;
     return std::max(nativeRate, candidate);
 }
 }

@@ -57,5 +57,24 @@ int main() {
     check(sparse.BonusHalfPoints()==1,"explicit stop resets partial gain");
     tick(sparse,b,1); tick(sparse,b,1,3.5f);
     check(sparse.BonusHalfPoints()==2,"full interval after stop");
+    Travel swift; TravelSample d; d.rank=Rank::Greater; d.eligible=true;
+    d.groundIntent=true; d.swiftTravel=true; swift.Advance(d,0);
+    tick(swift,d,11,1); check(swift.BonusHalfPoints()==0,"swift first interval not premature");
+    tick(swift,d,1,1); check(swift.BonusHalfPoints()==8,"swift three seconds");
+    for (unsigned i=2;i<=5;++i) {
+        tick(swift,d,12,1);
+        check(swift.BonusHalfPoints()==8*i,"swift four percentage points per three seconds");
+    }
+    tick(swift,d,60,1); check(swift.BonusHalfPoints()==40,"swift cap holds");
+    d.groundIntent=false; tick(swift,d,120); check(swift.BonusHalfPoints()==40,"swift thirty second grace");
+    tick(swift,d,4); check(swift.BonusHalfPoints()==36,"swift two percentage point decay");
+    tick(swift,d,36); check(swift.BonusHalfPoints()==0,"swift decays to native floor");
+    d.groundIntent=true; tick(swift,d,60,1); check(swift.BonusHalfPoints()==40,"swift regain");
+    d.swiftTravel=false; swift.Advance(d,0); check(swift.BonusHalfPoints()==0,"leaving travel resets special momentum");
+    tick(swift,d,20,1); check(swift.BonusHalfPoints()==4,"normal greater unchanged");
+    d.swiftTravel=true; swift.Advance(d,0); check(swift.BonusHalfPoints()==0,"entering travel resets ordinary momentum");
+    tick(swift,d,60,1); check(swift.BonusHalfPoints()==40,"swift rebuild");
+    d.rank=Rank::Basic; swift.Advance(d,0); check(swift.BonusHalfPoints()==0 && !swift.SwiftTravel(),"cat or basic cannot retain swift momentum");
+    tick(swift,d,16,1); check(swift.BonusHalfPoints()==1,"basic timing unchanged");
     std::cout << checks << " checks passed\n";
 }
