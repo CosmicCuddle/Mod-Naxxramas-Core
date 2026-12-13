@@ -147,7 +147,11 @@ public:
         sample.y = player->GetPositionY();
         if (state->travel.Advance(sample, elapsed))
             player->UpdateSpeed(MOVE_RUN, true);
-        SyncMomentumAura(player, state->travel.BonusHalfPoints());
+        // Show the first stack immediately, reserving the final stack for full speed.
+        uint32 const halfPoints = state->travel.BonusHalfPoints();
+        uint32 const perStack = rank == Plainsrunning::Rank::Basic ? 6u : 8u;
+        uint32 const displayed = halfPoints && halfPoints < perStack ? 1u : halfPoints / perStack;
+        SyncMomentumAura(player, displayed);
         if (diagnostic)
             LOG_INFO("server.worldserver", "Plainsrunning diagnostic: ground={} forward={} strafeLeft={} strafeRight={} walking={} transport={} airborne={} elapsed={} pendingMs={} windowDistance={} swiftTravel={} halfPoints={} aura={}",
                 sample.groundIntent, player->HasUnitMovementFlag(MOVEMENTFLAG_FORWARD), player->HasUnitMovementFlag(MOVEMENTFLAG_STRAFE_LEFT),
