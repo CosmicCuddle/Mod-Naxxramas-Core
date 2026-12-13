@@ -21,9 +21,11 @@ struct TravelSample
 class Travel
 {
 public:
-    void Clear() { _momentum.Clear(); _initialized = false; _elapsed = 0; _rank = Rank::None; _stationaryDuringSample = false; }
+    void Clear() { _momentum.Clear(); _initialized = false; _elapsed = 0; _rank = Rank::None; _stationaryDuringSample = false; _lastWindowDistance = 0; }
     uint32_t BonusHalfPoints() const { return _momentum.BonusHalfPoints(); }
     Rank CurrentRank() const { return _rank; }
+    uint32_t PendingMs() const { return _elapsed; }
+    double LastWindowDistance() const { return _lastWindowDistance; }
     bool Advance(TravelSample const& sample, uint32_t elapsed)
     {
         uint32_t const before = BonusHalfPoints();
@@ -50,7 +52,9 @@ public:
             Clear();
             return before != 0 || priorRank != Rank::None;
         }
-        // Sample over 250 ms to avoid treating gaps between movement packets as stops.
+        // Sample at least 250 ms; defer a no-displacement window with running intent
+        // for at most one second so ordinary gaps between position packets do not reset gain.
+        // No momentum is awarded before observed horizontal displacement.
         // Any observed stationary interval interrupts continuous running.
         // No elevator identity or separate timer is needed.
         _stationaryDuringSample |= !sample.groundIntent && !sample.airborne;
@@ -59,6 +63,10 @@ public:
             return false;
         double const dx = double(sample.x) - _x, dy = double(sample.y) - _y;
         double const distance = std::hypot(dx, dy);
+        _lastWindowDistance = distance;
+        if (!_stationaryDuringSample && sample.groundIntent && !sample.airborne &&
+            distance < 0.05 && _elapsed < 1000)
+            return false;
         uint32_t const dt = _elapsed;
         _elapsed = 0; _x = sample.x; _y = sample.y;
         bool const stationaryWindow = _stationaryDuringSample;
@@ -81,6 +89,7 @@ private:
     bool _initialized = false, _stationaryDuringSample = false;
     uint32_t _map = 0, _elapsed = 0;
     float _x = 0, _y = 0;
+    double _lastWindowDistance = 0;
 };
 }
 #endif

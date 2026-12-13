@@ -6,6 +6,7 @@
 #include "Creature.h"
 #include "Map.h"
 #include "Log.h"
+#include "NPCPackets.h"
 #include <string>
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -24,6 +25,7 @@ struct DiagnosticState : DataMap::Base
 {
     uint32 elapsed = 0;
     uint32 emitted = 0;
+    uint32 trainerEmitted = 0;
 };
 bool DiagnosticDue(Player* player, uint32 elapsed)
 {
@@ -56,10 +58,14 @@ struct TravelState : DataMap::Base
 
 Plainsrunning::Rank GetRank(Player const* player)
 {
-    return Plainsrunning::SelectRank(IsEnabled(),
+    static_assert(FORM_NONE == 0 && FORM_CAT == 1 && FORM_TRAVEL == 3 &&
+        FORM_BATTLESTANCE == 17 && FORM_DEFENSIVESTANCE == 18 && FORM_BERSERKERSTANCE == 19,
+        "Plainsrunning form mapping must match native definitions");
+    auto const learned = Plainsrunning::SelectRank(IsEnabled(),
         player->getRace(true) == RACE_TAUREN,
         player->HasSpell(Plainsrunning::BasicSpell),
         player->HasSpell(Plainsrunning::GreaterSpell));
+    return Plainsrunning::SelectFormRank(learned, uint32(player->GetShapeshiftForm()));
 }
 
 bool IsEligible(Player const* player)
@@ -69,7 +75,7 @@ bool IsEligible(Player const* player)
         !player->IsMounted() && !player->IsInFlight() && !player->IsFlying() &&
         !player->IsInWater() && !player->GetVehicle() &&
         !player->IsBeingTeleported() && !player->HasStealthAura() &&
-        player->GetShapeshiftForm() == FORM_NONE && player->FindMap() &&
+        player->FindMap() &&
         !player->FindMap()->Instanceable() && player->IsOutdoors();
 }
 
@@ -108,7 +114,8 @@ public:
         PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_PLAYER_ENTER_COMBAT,
         PLAYERHOOK_ON_MAP_CHANGED, PLAYERHOOK_ON_BEFORE_LOGOUT,
         PLAYERHOOK_ON_BEFORE_TELEPORT, PLAYERHOOK_ON_MODIFY_TRAINER_OFFER,
-        PLAYERHOOK_ON_MODIFY_POSITIVE_RUN_RATE, PLAYERHOOK_CAN_RESET_LEARNED_SPELL }) { }
+        PLAYERHOOK_ON_MODIFY_POSITIVE_RUN_RATE, PLAYERHOOK_CAN_RESET_LEARNED_SPELL,
+        PLAYERHOOK_ON_BEFORE_RECEIVE_SPELL_LIST_FROM_TRAINER }) { }
 
     void OnPlayerUpdate(Player* player, uint32 elapsed) override
     {
@@ -141,10 +148,10 @@ public:
             player->UpdateSpeed(MOVE_RUN, true);
         SyncMomentumAura(player, state->travel.BonusHalfPoints());
         if (diagnostic)
-            LOG_INFO("server.worldserver", "Plainsrunning diagnostic: ground={} forward={} strafeLeft={} strafeRight={} walking={} transport={} airborne={} elapsed={} halfPoints={} aura={}",
+            LOG_INFO("server.worldserver", "Plainsrunning diagnostic: ground={} forward={} strafeLeft={} strafeRight={} walking={} transport={} airborne={} elapsed={} pendingMs={} windowDistance={} halfPoints={} aura={}",
                 sample.groundIntent, player->HasUnitMovementFlag(MOVEMENTFLAG_FORWARD), player->HasUnitMovementFlag(MOVEMENTFLAG_STRAFE_LEFT),
                 player->HasUnitMovementFlag(MOVEMENTFLAG_STRAFE_RIGHT), player->IsWalking(), bool(player->GetTransport()), sample.airborne, elapsed,
-                state->travel.BonusHalfPoints(), bool(player->GetAura(MomentumAura)));
+                state->travel.PendingMs(), state->travel.LastWindowDistance(), state->travel.BonusHalfPoints(), bool(player->GetAura(MomentumAura)));
     }
 
     void OnPlayerModifyPositiveRunRate(Player const* player, float& rate) override
@@ -172,6 +179,28 @@ public:
         allowed = allowed && permitted;
         cost = Plainsrunning::TrainingCost(spell, baseCost, 1.0f);
         verifyDirectLearning = true;
+    }
+
+    // Observational only: do not bypass native or other module trainer filters.
+    void OnPlayerBeforeReceiveSpellListFromTrainer(Player* player, Creature* trainer,
+        WorldPackets::NPC::TrainerList& list) override
+    {
+        if (DiagnosticCharacter.empty() || player->GetName() != DiagnosticCharacter ||
+            trainer->GetEntry() != Plainsrunning::RidingTrainer)
+            return;
+        auto* state = player->CustomData.GetDefault<DiagnosticState>(DiagnosticKey);
+        if (state->trainerEmitted >= 10)
+            return;
+        ++state->trainerEmitted;
+        auto it = std::find_if(list.Spells.begin(), list.Spells.end(), [](auto const& offer)
+        {
+            return offer.SpellID == int32(Plainsrunning::GreaterSpell);
+        });
+        bool present = it != list.Spells.end();
+        LOG_INFO("server.worldserver", "Plainsrunning trainer diagnostic: enabled={} npc={} level={} basic={} greater={} fit={} present={} state={} cost={}",
+            IsEnabled(), trainer->GetEntry(), uint32(player->GetLevel()), player->HasSpell(Plainsrunning::BasicSpell),
+            player->HasSpell(Plainsrunning::GreaterSpell), player->IsSpellFitByClassAndRace(Plainsrunning::GreaterSpell),
+            present, present ? int32(it->Usable) : -1, present ? it->MoneyCost : -1);
     }
 
     bool OnPlayerCanResetLearnedSpell(Player const* player, uint32 spell) override

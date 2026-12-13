@@ -13,6 +13,21 @@ constexpr Rank SelectRank(bool enabled, bool tauren, bool basic, bool greater)
         greater ? Rank::Greater : basic ? Rank::Basic : Rank::None;
 }
 
+// 3.3.5a ShapeshiftForm values; checked against native enum in the adapter.
+// A purchased greater rank retains the basic benefit in Cat Form.
+constexpr Rank SelectFormRank(Rank learned, uint32_t form)
+{
+    switch (form)
+    {
+        case 0: case 3: case 17: case 18: case 19:
+            return learned;
+        case 1:
+            return learned == Rank::None ? Rank::None : Rank::Basic;
+        default:
+            return Rank::None;
+    }
+}
+
 // Apply BEFORE native normalization, slows and minimum-speed rules.
 // nativeRate includes the native positive aura composition. Select the
 // stronger bonus rather than add or multiply. A disallowed travel state

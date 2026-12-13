@@ -42,5 +42,20 @@ int main() {
     a.groundIntent=true; a.x+=1; shortStop.Advance(a,150);
     check(shortStop.BonusHalfPoints()==0,"subsample stop cannot complete running interval");
     tick(shortStop,a,20,1); check(shortStop.BonusHalfPoints()==4,"gain resumes after short stop");
+    Travel sparse; TravelSample b; b.rank=Rank::Basic; b.eligible=true; b.groundIntent=true;
+    sparse.Advance(b,0);
+    // Alternating empty 250 ms windows and 500 ms position packet updates.
+    for (unsigned i=0;i<8;++i) { tick(sparse,b,1); tick(sparse,b,1,3.5f); }
+    check(sparse.BonusHalfPoints()==1,"sparse position updates accumulate");
+    tick(sparse,b,40);
+    check(sparse.BonusHalfPoints()==0,"stale forward intent cannot grant momentum");
+    for (unsigned i=0;i<8;++i) { tick(sparse,b,1); tick(sparse,b,1,3.5f); }
+    check(sparse.BonusHalfPoints()==1,"sparse movement resumes");
+    tick(sparse,b,1); b.groundIntent=false; tick(sparse,b,1);
+    b.groundIntent=true;
+    for (unsigned i=0;i<7;++i) { tick(sparse,b,1); tick(sparse,b,1,3.5f); }
+    check(sparse.BonusHalfPoints()==1,"explicit stop resets partial gain");
+    tick(sparse,b,1); tick(sparse,b,1,3.5f);
+    check(sparse.BonusHalfPoints()==2,"full interval after stop");
     std::cout << checks << " checks passed\n";
 }
