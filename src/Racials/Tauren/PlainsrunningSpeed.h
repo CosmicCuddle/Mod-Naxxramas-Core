@@ -14,14 +14,19 @@ constexpr Rank SelectRank(bool enabled, bool tauren, bool basic, bool greater)
 }
 
 // 3.3.5a ShapeshiftForm values; checked against native enum in the adapter.
-// A purchased greater rank retains the basic benefit in Cat Form.
+// A purchased greater rank retains only Basic in Cat, Bear, Dire Bear and Ghost Wolf.
+constexpr bool IsBasicOnlyForm(uint32_t form)
+{
+    return form == 1 || form == 5 || form == 8 || form == 16;
+}
+
 constexpr Rank SelectFormRank(Rank learned, uint32_t form)
 {
     switch (form)
     {
         case 0: case 3: case 17: case 18: case 19:
             return learned;
-        case 1: case 16:
+        case 1: case 5: case 8: case 16:
             return learned == Rank::None ? Rank::None : Rank::Basic;
         default:
             return Rank::None;
