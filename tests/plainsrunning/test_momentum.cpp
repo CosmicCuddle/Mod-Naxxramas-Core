@@ -18,7 +18,7 @@ void test(Rank rank)
     m.Advance(rank, Activity::Running,r.interval); expect(m,r.cap,"cap");
     m.Advance(rank, Activity::Running,UINT32_MAX); expect(m,r.cap,"saturation");
     m.Advance(rank, Activity::Stationary,r.grace); expect(m,r.cap,"grace");
-    m.Advance(rank, Activity::Stationary,999); expect(m,r.cap,"before decay");
+    m.Advance(rank, Activity::Stationary,999); expect(m,rank == Rank::Greater ? r.cap-1 : r.cap,"before decay");
     m.Advance(rank, Activity::Stationary,1); expect(m,r.cap-r.decay,"first decay");
     m.Advance(rank, Activity::Stationary,(r.cap/r.decay-1)*1000); expect(m,0,"zero");
     m.Advance(rank, Activity::Stationary,UINT32_MAX); expect(m,0,"long stop");
@@ -46,5 +46,22 @@ int main()
     Momentum m; m.Advance(Rank::Basic,Activity::Running,120000); expect(m,30,"basic cap");
     m.Advance(Rank::Greater,Activity::Running,5000); expect(m,4,"upgrade clears momentum");
     m.Advance(Rank::Basic,Activity::Running,0); expect(m,0,"downgrade clears momentum");
+    Momentum flee; flee.Advance(Rank::Greater,Activity::Running,100000);
+    expect(flee,80,"greater before combat");
+    flee.Advance(Rank::Greater,Activity::RunningInCombat,60000);
+    expect(flee,80,"greater fleeing holds speed");
+    flee.Advance(Rank::Greater,Activity::Stationary,11000);
+    expect(flee,78,"combat stationary decay");
+    flee.Advance(Rank::Greater,Activity::RunningInCombat,5000);
+    expect(flee,78,"no combat acceleration");
+    flee.Advance(Rank::Greater,Activity::Running,4999);
+    expect(flee,78,"no banked gain");
+    flee.Advance(Rank::Greater,Activity::Running,1);
+    expect(flee,82,"resume acceleration");
+    Momentum bands; bands.Advance(Rank::Greater,Activity::Running,150000);
+    bands.Advance(Rank::Greater,Activity::Stationary,20000); expect(bands,100,"first band");
+    bands.Advance(Rank::Greater,Activity::Stationary,5000); expect(bands,80,"second band");
+    bands.Advance(Rank::Greater,Activity::Stationary,2500); expect(bands,60,"third band");
+    bands.Advance(Rank::Greater,Activity::Stationary,2188); expect(bands,0,"progressive zero");
     std::cout << checks << " checks passed\n";
 }
