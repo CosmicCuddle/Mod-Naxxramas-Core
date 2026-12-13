@@ -76,5 +76,13 @@ int main() {
     tick(swift,d,60,1); check(swift.BonusHalfPoints()==40,"swift rebuild");
     d.rank=Rank::Basic; swift.Advance(d,0); check(swift.BonusHalfPoints()==0 && !swift.SwiftTravel(),"cat or basic cannot retain swift momentum");
     tick(swift,d,16,1); check(swift.BonusHalfPoints()==1,"basic timing unchanged");
+    Travel fleeing; TravelSample f; f.rank=Rank::Greater; f.eligible=true; f.groundIntent=true;
+    fleeing.Advance(f,0); tick(fleeing,f,400,1); check(fleeing.BonusHalfPoints()==80,"40 percent before combat");
+    f.inCombat=true; tick(fleeing,f,240,1); check(fleeing.BonusHalfPoints()==80,"combat running retains");
+    f.groundIntent=false; tick(fleeing,f,44); check(fleeing.BonusHalfPoints()==78,"combat stationary decay");
+    f.groundIntent=true; tick(fleeing,f,40,1); check(fleeing.BonusHalfPoints()==78,"no combat gain");
+    f.inCombat=false; tick(fleeing,f,20,1); check(fleeing.BonusHalfPoints()==82,"resume gain after combat");
+    f.rank=Rank::Basic; fleeing.Advance(f,0); tick(fleeing,f,16,1);
+    f.inCombat=true; fleeing.Advance(f,250); check(fleeing.BonusHalfPoints()==0,"basic combat resets");
     std::cout << checks << " checks passed\n";
 }
