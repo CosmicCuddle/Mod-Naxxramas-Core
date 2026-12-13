@@ -13,13 +13,13 @@ struct Rules { uint32_t interval, gain, cap, grace, decay; };
 constexpr Rules GetRules(Rank rank, bool swiftTravel = false)
 {
     // Bonus units are half percentage points, times are milliseconds.
-    return rank == Rank::Basic ? Rules{4000,1,30,5000,6} :
+    return rank == Rank::Basic ? Rules{4000,1,30,5000,2} :
            rank == Rank::Greater ? (swiftTravel ? Rules{3000,8,40,10000,2} : Rules{5000,4,120,10000,2}) : Rules{0,0,0,0,0};
 }
 // Cumulative loss in half-points; use half-milliseconds for exact band boundaries.
-constexpr uint32_t GreaterLoss(uint64_t ms)
+constexpr uint32_t ProgressiveLoss(uint64_t ms, uint32_t grace)
 {
-    uint64_t budget = ms > 10000 ? (ms - 10000) * 2 : 0;
+    uint64_t budget = ms > grace ? (ms - grace) * 2 : 0;
     uint32_t lost = 0;
     for (uint32_t rate = 1; rate <= 32; rate *= 2)
     {
@@ -44,12 +44,11 @@ public:
         if (rank == Rank::None || activity == Activity::Reset) { Clear(); return; }
         if (!elapsed) return;
         Rules const r = GetRules(rank, swiftTravel);
-        if (activity == Activity::RunningInCombat)
+        if (activity == Activity::RunningInCombat && rank == Rank::Greater)
         {
             // No banked acceleration while fleeing. Actual movement renews Greater grace.
             _running = 0;
-            if (rank == Rank::Greater) _stopped = 0;
-            else Clear();
+            _stopped = 0;
             return;
         }
         if (activity == Activity::Running)
@@ -67,11 +66,12 @@ public:
         else
         {
             _running = 0;
+            if (activity == Activity::RunningInCombat)
+                _stopped = std::max(_stopped, r.grace);
             // Bound accumulated stationary time at the longest useful decay period.
             uint64_t limit = uint64_t(r.grace) + ((r.cap + r.decay - 1) / r.decay) * 1000ULL;
             uint64_t next = std::min(limit, uint64_t(_stopped) + elapsed);
-            auto decayTicks = [r](uint64_t t) { return t > r.grace ? (t-r.grace)/1000 : 0; };
-            uint64_t loss = rank == Rank::Greater ? GreaterLoss(next) - GreaterLoss(_stopped) : (decayTicks(next)-decayTicks(_stopped))*r.decay;
+            uint64_t loss = ProgressiveLoss(next, r.grace) - ProgressiveLoss(_stopped, r.grace);
             _bonus = loss >= _bonus ? 0 : _bonus - static_cast<uint32_t>(loss);
             _stopped = static_cast<uint32_t>(next);
         }
