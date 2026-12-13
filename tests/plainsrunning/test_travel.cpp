@@ -13,9 +13,9 @@ int main() {
     tick(t,s,16*29,1); check(t.BonusHalfPoints()==30,"basic cap");
     s.airborne=true; tick(t,s,24,1); check(t.BonusHalfPoints()==30,"jump holds momentum");
     s.airborne=false; s.groundIntent=false; tick(t,s,20); check(t.BonusHalfPoints()==30,"stationary grace");
-    tick(t,s,4); check(t.BonusHalfPoints()==24,"stationary decay");
-    s.groundIntent=false; tick(t,s,4,1); check(t.BonusHalfPoints()==18,"external movement decays");
-    s.groundIntent=true; tick(t,s,16,1); check(t.BonusHalfPoints()==19,"resume remaining");
+    tick(t,s,4); check(t.BonusHalfPoints()==28,"stationary decay");
+    s.groundIntent=false; tick(t,s,4,1); check(t.BonusHalfPoints()==26,"external movement decays");
+    s.groundIntent=true; tick(t,s,16,1); check(t.BonusHalfPoints()==27,"resume remaining");
     s.map=1; t.Advance(s,250); check(t.BonusHalfPoints()==0,"map reset");
     tick(t,s,16,1); check(t.BonusHalfPoints()==1,"regain");
     s.eligible=false; t.Advance(s,0); check(t.BonusHalfPoints()==0,"ineligible reset");
@@ -83,6 +83,11 @@ int main() {
     f.groundIntent=true; tick(fleeing,f,40,1); check(fleeing.BonusHalfPoints()==78,"no combat gain");
     f.inCombat=false; tick(fleeing,f,20,1); check(fleeing.BonusHalfPoints()==82,"resume gain after combat");
     f.rank=Rank::Basic; fleeing.Advance(f,0); tick(fleeing,f,16,1);
-    f.inCombat=true; fleeing.Advance(f,250); check(fleeing.BonusHalfPoints()==0,"basic combat resets");
+    tick(fleeing,f,16*29,1); check(fleeing.BonusHalfPoints()==30,"basic cap before combat");
+    f.inCombat=true; tick(fleeing,f,4,1); check(fleeing.BonusHalfPoints()==28,"basic combat decays");
+    f.groundIntent=false; tick(fleeing,f,36); check(fleeing.BonusHalfPoints()==10,"basic combat decay while stationary");
+    f.groundIntent=true; tick(fleeing,f,10,1); check(fleeing.BonusHalfPoints()==0,"basic combat zero");
+    tick(fleeing,f,80,1); check(fleeing.BonusHalfPoints()==0,"no basic combat gain");
+    f.inCombat=false; tick(fleeing,f,16,1); check(fleeing.BonusHalfPoints()==1,"basic resumes after combat");
     std::cout << checks << " checks passed\n";
 }
