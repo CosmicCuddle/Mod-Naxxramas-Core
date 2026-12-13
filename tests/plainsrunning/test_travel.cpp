@@ -30,10 +30,10 @@ int main() {
     // External displacement without active running cannot renew grace.
     Travel carrier; TravelSample a; a.rank=Rank::Greater; a.eligible=true; a.groundIntent=true;
     carrier.Advance(a,0); tick(carrier,a,600,1); check(carrier.BonusHalfPoints()==120,"greater cap before external movement");
-    a.groundIntent=false; tick(carrier,a,120,5); check(carrier.BonusHalfPoints()==120,"stationary carrier 30s grace");
-    tick(carrier,a,20,5); check(carrier.BonusHalfPoints()==100,"stationary carrier 35s 50 percent");
-    tick(carrier,a,20,5); check(carrier.BonusHalfPoints()==80,"stationary carrier 40s 40 percent");
-    tick(carrier,a,80,5); check(carrier.BonusHalfPoints()==0,"stationary carrier 60s zero");
+    a.groundIntent=false; tick(carrier,a,40,5); check(carrier.BonusHalfPoints()==120,"stationary carrier 10s grace");
+    tick(carrier,a,40,5); check(carrier.BonusHalfPoints()==100,"stationary carrier 20s 50 percent");
+    tick(carrier,a,20,5); check(carrier.BonusHalfPoints()==80,"stationary carrier 25s 40 percent");
+    tick(carrier,a,20,5); check(carrier.BonusHalfPoints()==0,"stationary carrier 30s zero");
     a.groundIntent=true; a.x+=100; carrier.Advance(a,250); check(carrier.BonusHalfPoints()==0,"discontinuous running sample gives no gain");
     tick(carrier,a,19,1); check(carrier.BonusHalfPoints()==0,"no premature gain after exit");
     tick(carrier,a,1,1); check(carrier.BonusHalfPoints()==4,"normal gain after exit");
@@ -66,9 +66,9 @@ int main() {
         check(swift.BonusHalfPoints()==8*i,"swift four percentage points per three seconds");
     }
     tick(swift,d,60,1); check(swift.BonusHalfPoints()==40,"swift cap holds");
-    d.groundIntent=false; tick(swift,d,120); check(swift.BonusHalfPoints()==40,"swift thirty second grace");
-    tick(swift,d,4); check(swift.BonusHalfPoints()==36,"swift two percentage point decay");
-    tick(swift,d,36); check(swift.BonusHalfPoints()==0,"swift decays to native floor");
+    d.groundIntent=false; tick(swift,d,40); check(swift.BonusHalfPoints()==40,"swift ten second grace");
+    tick(swift,d,4); check(swift.BonusHalfPoints()==38,"swift one percentage point decay");
+    tick(swift,d,56); check(swift.BonusHalfPoints()==0,"swift decays to native floor");
     d.groundIntent=true; tick(swift,d,60,1); check(swift.BonusHalfPoints()==40,"swift regain");
     d.swiftTravel=false; swift.Advance(d,0); check(swift.BonusHalfPoints()==0,"leaving travel resets special momentum");
     tick(swift,d,20,1); check(swift.BonusHalfPoints()==4,"normal greater unchanged");
