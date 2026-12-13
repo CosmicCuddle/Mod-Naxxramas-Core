@@ -23,12 +23,22 @@ int main()
     check(SelectFormRank(Rank::Greater,1)==Rank::Basic,"cat greater downgrades");
     check(SelectFormRank(Rank::Basic,1)==Rank::Basic,"cat basic");
     check(SelectFormRank(Rank::None,1)==Rank::None,"cat unlearned");
-    for (uint32_t form : {2u,4u,5u,8u,27u,29u,31u,99u})
+    for (uint32_t form : {2u,4u,27u,29u,31u,99u})
         check(SelectFormRank(Rank::Greater,form)==Rank::None,"blocked form");
     rate(ComposeRunRate(1.4f,SelectFormRank(Rank::Basic,3),true,30),1.4f,"travel basic native floor");
     check(SelectFormRank(Rank::Greater,16)==Rank::Basic,"wolf restricted");
     rate(ComposeRunRate(1.4f,Rank::Basic,true,30,false,16),1.55f,"wolf additive");
     rate(ComposeRunRate(1.3f,Rank::Basic,true,30,false,1),1.45f,"cat additive");
+    for (uint32_t form : {5u,8u})
+    {
+        check(IsBasicOnlyForm(form),"bear restricted profile");
+        check(SelectFormRank(Rank::None,form)==Rank::None,"bear unlearned");
+        check(SelectFormRank(Rank::Basic,form)==Rank::Basic,"bear basic");
+        check(SelectFormRank(Rank::Greater,form)==Rank::Basic,"bear greater downgrades");
+        rate(ComposeRunRate(1.0f,SelectFormRank(Rank::Greater,form),true,120,false,form),1.15f,"bear basic cap");
+        rate(ComposeRunRate(1.25f,Rank::Basic,true,30,false,form),1.25f,"bear stronger native speed preserved");
+        check(DisplayStacks(SelectFormRank(Rank::Greater,form),30)==5,"bear basic display");
+    }
     check(IsSwiftTravel(Rank::Greater,3),"swift travel profile");
     check(!IsSwiftTravel(Rank::Basic,3),"basic travel ordinary profile");
     check(!IsSwiftTravel(Rank::Greater,0),"normal greater ordinary profile");
