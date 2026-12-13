@@ -5,6 +5,8 @@
 #include "Config.h"
 #include "Creature.h"
 #include "Map.h"
+#include "Log.h"
+#include <string>
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SpellAuras.h"
@@ -15,6 +17,28 @@ namespace
 // Startup-only setting: a restart is required to change this value.
 std::atomic<bool> FeatureEnabled{Plainsrunning::DefaultEnabled};
 bool IsEnabled() { return FeatureEnabled.load(); }
+// Startup-only exact character selector; empty disables per-player diagnostics.
+std::string DiagnosticCharacter;
+constexpr char DiagnosticKey[] = "NaxxramasCore.Plainsrunning.Diagnostic";
+struct DiagnosticState : DataMap::Base
+{
+    uint32 elapsed = 0;
+    uint32 emitted = 0;
+};
+bool DiagnosticDue(Player* player, uint32 elapsed)
+{
+    if (DiagnosticCharacter.empty() || player->GetName() != DiagnosticCharacter)
+        return false;
+    auto* state = player->CustomData.GetDefault<DiagnosticState>(DiagnosticKey);
+    if (state->emitted >= 30)
+        return false;
+    state->elapsed += elapsed;
+    if (state->elapsed < 2000)
+        return false;
+    state->elapsed = 0;
+    ++state->emitted;
+    return true;
+}
 
 bool HasPermanentGreater(Player const* player)
 {
@@ -89,7 +113,15 @@ public:
     void OnPlayerUpdate(Player* player, uint32 elapsed) override
     {
         auto const rank = GetRank(player);
-        if (rank == Plainsrunning::Rank::None || !IsEligible(player))
+        bool const eligible = rank != Plainsrunning::Rank::None && IsEligible(player);
+        bool const diagnostic = DiagnosticDue(player, elapsed);
+        if (diagnostic)
+            LOG_INFO("server.worldserver", "Plainsrunning diagnostic: enabled={} race={} basic={} greater={} rank={} eligible={} world={} alive={} combat={} mounted={} flight={} flying={} water={} vehicle={} teleport={} stealth={} form={} map={} instance={} outdoors={}",
+                IsEnabled(), uint32(player->getRace(true)), player->HasSpell(Plainsrunning::BasicSpell), player->HasSpell(Plainsrunning::GreaterSpell), uint32(rank), eligible,
+                player->IsInWorld(), player->IsAlive(), player->IsInCombat(), player->IsMounted(), player->IsInFlight(), player->IsFlying(), player->IsInWater(),
+                bool(player->GetVehicle()), player->IsBeingTeleported(), player->HasStealthAura(), uint32(player->GetShapeshiftForm()), bool(player->FindMap()),
+                player->FindMap() && player->FindMap()->Instanceable(), player->IsOutdoors());
+        if (!eligible)
         {
             Clear(player);
             return;
@@ -108,6 +140,11 @@ public:
         if (state->travel.Advance(sample, elapsed))
             player->UpdateSpeed(MOVE_RUN, true);
         SyncMomentumAura(player, state->travel.BonusHalfPoints());
+        if (diagnostic)
+            LOG_INFO("server.worldserver", "Plainsrunning diagnostic: ground={} forward={} strafeLeft={} strafeRight={} walking={} transport={} airborne={} elapsed={} halfPoints={} aura={}",
+                sample.groundIntent, player->HasUnitMovementFlag(MOVEMENTFLAG_FORWARD), player->HasUnitMovementFlag(MOVEMENTFLAG_STRAFE_LEFT),
+                player->HasUnitMovementFlag(MOVEMENTFLAG_STRAFE_RIGHT), player->IsWalking(), bool(player->GetTransport()), sample.airborne, elapsed,
+                state->travel.BonusHalfPoints(), bool(player->GetAura(MomentumAura)));
     }
 
     void OnPlayerModifyPositiveRunRate(Player const* player, float& rate) override
@@ -170,6 +207,9 @@ public:
     {
         FeatureEnabled.store(sConfigMgr->GetOption<bool>(
             "NaxxramasCore.Plainsrunning.Enabled", Plainsrunning::DefaultEnabled));
+        DiagnosticCharacter = sConfigMgr->GetOption<std::string>("NaxxramasCore.Plainsrunning.DiagnosticCharacter", "");
+        if (!DiagnosticCharacter.empty())
+            LOG_INFO("server.worldserver", "Plainsrunning diagnostic startup: enabled={}, exact character filter configured", IsEnabled());
     }
 };
 
