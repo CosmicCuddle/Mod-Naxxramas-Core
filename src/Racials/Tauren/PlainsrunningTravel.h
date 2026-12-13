@@ -35,7 +35,7 @@ public:
     {
         uint32_t const before = BonusHalfPoints();
         Rank const priorRank = _rank;
-        if (!sample.eligible || sample.rank == Rank::None || (sample.inCombat && sample.rank != Rank::Greater) || !std::isfinite(sample.x) || !std::isfinite(sample.y))
+        if (!sample.eligible || sample.rank == Rank::None || !std::isfinite(sample.x) || !std::isfinite(sample.y))
         {
             Clear();
             return before != 0 || priorRank != Rank::None;
@@ -82,7 +82,9 @@ public:
         _stationaryDuringSample = false;
         bool const combatWindow = _combatDuringSample;
         _combatDuringSample = false;
-        if (stationaryWindow)
+        if (combatWindow && _rank == Rank::Basic)
+            _momentum.Advance(_rank, Activity::RunningInCombat, dt, _swiftTravel);
+        else if (stationaryWindow)
             _momentum.Advance(_rank, Activity::Stationary, dt, _swiftTravel);
         else if (distance > 20.0 * dt / 1000.0 + 2.0)
             _momentum.Advance(_rank, Activity::Reset, 0, _swiftTravel);
