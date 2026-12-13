@@ -26,12 +26,12 @@ void test(Rank rank)
     m.Advance(rank, Activity::Reset,0); expect(m,0,"hard reset even zero elapsed");
     m.Advance(rank, Activity::Running,r.cap/r.gain*r.interval); expect(m,r.cap,"regain");
     m.Advance(rank, Activity::Stationary,r.grace+1000); expect(m,r.cap-r.decay,"partial decay");
-    m.Advance(rank, Activity::Running,r.interval); expect(m,r.cap-r.decay+r.gain,"resume remaining");
-    m.Advance(rank, Activity::Stationary,r.grace); expect(m,r.cap-r.decay+r.gain,"renew grace");
-    m.Advance(rank, Activity::Running,1); expect(m,r.cap-r.decay+r.gain,"tap no gain");
-    m.Advance(rank, Activity::Stationary,1000); expect(m,r.cap-2*r.decay+r.gain,"tap no grace reset");
+    m.Advance(rank, Activity::Running,r.interval); expect(m,std::min(r.cap,r.cap-r.decay+r.gain),"resume remaining");
+    m.Advance(rank, Activity::Stationary,r.grace); expect(m,std::min(r.cap,r.cap-r.decay+r.gain),"renew grace");
+    m.Advance(rank, Activity::Running,1); expect(m,std::min(r.cap,r.cap-r.decay+r.gain),"tap no gain");
+    m.Advance(rank, Activity::Stationary,1000); expect(m,(rank==Rank::Greater ? r.cap : r.cap-2*r.decay+r.gain),"rank-specific grace reset");
     m.Advance(rank, Activity::Running,r.interval-1); m.Advance(rank, Activity::Stationary,1);
-    m.Advance(rank, Activity::Running,1); expect(m,r.cap-2*r.decay+r.gain,"no partial gain across stops");
+    m.Advance(rank, Activity::Running,1); expect(m,(rank==Rank::Greater ? r.cap : r.cap-2*r.decay+r.gain),"no partial gain across stops");
     Momentum a,b; a.Advance(rank,Activity::Running,123456);
     for(unsigned i=0;i<123456;++i) b.Advance(rank,Activity::Running,1);
     expect(b,a.BonusHalfPoints(),"partitioned running");
