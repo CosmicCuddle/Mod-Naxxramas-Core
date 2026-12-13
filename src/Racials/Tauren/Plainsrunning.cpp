@@ -58,7 +58,7 @@ struct TravelState : DataMap::Base
 
 Plainsrunning::Rank GetRank(Player const* player)
 {
-    static_assert(FORM_NONE == 0 && FORM_CAT == 1 && FORM_TRAVEL == 3 &&
+    static_assert(FORM_NONE == 0 && FORM_GHOSTWOLF == 16 && FORM_CAT == 1 && FORM_TRAVEL == 3 &&
         FORM_BATTLESTANCE == 17 && FORM_DEFENSIVESTANCE == 18 && FORM_BERSERKERSTANCE == 19,
         "Plainsrunning form mapping must match native definitions");
     auto const learned = Plainsrunning::SelectRank(IsEnabled(),
@@ -136,6 +136,8 @@ public:
         auto* state = player->CustomData.GetDefault<TravelState>(StateKey);
         Plainsrunning::TravelSample sample;
         sample.rank = rank;
+        uint32 const currentForm = uint32(player->GetShapeshiftForm());
+        sample.restrictedForm = currentForm == 1 || currentForm == 16 ? currentForm : 0;
         sample.swiftTravel = Plainsrunning::IsSwiftTravel(rank, uint32(player->GetShapeshiftForm()));
         sample.eligible = true;
         // Carrier motion is not character locomotion, regardless of object identity.
@@ -163,9 +165,10 @@ public:
             return;
         auto const* state = player->CustomData.Get<TravelState>(StateKey);
         bool const swiftTravel = Plainsrunning::IsSwiftTravel(rank, uint32(player->GetShapeshiftForm()));
-        if (state && rank == state->travel.CurrentRank() && swiftTravel == state->travel.SwiftTravel())
+        uint32 const formId = uint32(player->GetShapeshiftForm());
+        if (state && state->travel.RestrictedForm() == ((formId == 1 || formId == 16) ? formId : 0) && rank == state->travel.CurrentRank() && swiftTravel == state->travel.SwiftTravel())
             rate = Plainsrunning::ComposeRunRate(rate, rank, IsEligible(player),
-                state->travel.BonusHalfPoints(), swiftTravel);
+                state->travel.BonusHalfPoints(), swiftTravel, formId);
     }
 
     void OnPlayerModifyTrainerOffer(Player const* player, Creature const* trainer,
