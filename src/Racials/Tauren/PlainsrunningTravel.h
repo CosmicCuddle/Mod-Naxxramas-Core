@@ -15,6 +15,7 @@ struct TravelSample
     uint32_t map = 0;
     float x = 0, y = 0;
     bool swiftTravel = false;
+    uint32_t restrictedForm = 0;
 };
 
 // Sample observed horizontal displacement, not input alone. Caller is responsible
@@ -24,6 +25,7 @@ class Travel
 public:
     void Clear() { _momentum.Clear(); _initialized = false; _elapsed = 0; _rank = Rank::None; _swiftTravel = false; _stationaryDuringSample = false; _lastWindowDistance = 0; }
     uint32_t BonusHalfPoints() const { return _momentum.BonusHalfPoints(); }
+    uint32_t RestrictedForm() const { return _restrictedForm; }
     Rank CurrentRank() const { return _rank; }
     bool SwiftTravel() const { return _swiftTravel; }
     uint32_t PendingMs() const { return _elapsed; }
@@ -38,12 +40,13 @@ public:
             return before != 0 || priorRank != Rank::None;
         }
         bool const swiftTravel = sample.swiftTravel && sample.rank == Rank::Greater;
-        if (!_initialized || _rank != sample.rank || _swiftTravel != swiftTravel || _map != sample.map)
+        if (!_initialized || _restrictedForm != sample.restrictedForm || _rank != sample.rank || _swiftTravel != swiftTravel || _map != sample.map)
         {
             Clear();
             _initialized = true;
             _rank = sample.rank;
             _swiftTravel = swiftTravel;
+            _restrictedForm = sample.restrictedForm;
             _map = sample.map;
             _x = sample.x; _y = sample.y;
             _stationaryDuringSample = false;
@@ -91,7 +94,7 @@ private:
     Momentum _momentum;
     Rank _rank = Rank::None;
     bool _initialized = false, _stationaryDuringSample = false, _swiftTravel = false;
-    uint32_t _map = 0, _elapsed = 0;
+    uint32_t _restrictedForm = 0, _map = 0, _elapsed = 0;
     float _x = 0, _y = 0;
     double _lastWindowDistance = 0;
 };
