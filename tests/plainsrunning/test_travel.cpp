@@ -89,5 +89,15 @@ int main() {
     f.groundIntent=true; tick(fleeing,f,10,1); check(fleeing.BonusHalfPoints()==0,"basic combat zero");
     tick(fleeing,f,80,1); check(fleeing.BonusHalfPoints()==0,"no basic combat gain");
     f.inCombat=false; tick(fleeing,f,16,1); check(fleeing.BonusHalfPoints()==1,"basic resumes after combat");
+    Travel bear; TravelSample g; g.rank=Rank::Greater; g.eligible=true; g.groundIntent=true;
+    bear.Advance(g,0); tick(bear,g,600,1);
+    g.restrictedForm=5; g.rank=SelectFormRank(Rank::Greater,5);
+    bear.Advance(g,0); check(bear.BonusHalfPoints()==0,"bear entry resets greater");
+    tick(bear,g,480,1); check(bear.BonusHalfPoints()==30,"bear basic cap");
+    g.inCombat=true; tick(bear,g,4,1); check(bear.BonusHalfPoints()==28,"bear combat decay");
+    g.inCombat=false; g.restrictedForm=8; bear.Advance(g,0); check(bear.BonusHalfPoints()==0,"dire bear profile reset");
+    tick(bear,g,480,1); check(bear.BonusHalfPoints()==30,"dire bear basic cap");
+    g.restrictedForm=0; g.rank=Rank::Greater; bear.Advance(g,0); check(bear.BonusHalfPoints()==0,"bear exit resets");
+    tick(bear,g,20,1); check(bear.BonusHalfPoints()==4,"greater returns after bear exit");
     std::cout << checks << " checks passed\n";
 }
