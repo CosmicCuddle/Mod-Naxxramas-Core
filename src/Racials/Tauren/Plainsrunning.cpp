@@ -10,6 +10,7 @@
 #include <string>
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "AllSpellScript.h"
 #include "SpellAuras.h"
 #include "Spell.h"
 #include "SpellInfo.h"
@@ -78,7 +79,7 @@ bool IsEligible(Player const* player)
         return false;
     // Conservative until city and general travel eligibility are verified.
     return player->IsInWorld() && player->IsAlive() && (!player->IsInCombat() || GetRank(player) == Plainsrunning::Rank::Greater) &&
-        !player->HasAura(1604) &&
+        !player->HasAura(1604) && !player->IsPolymorphed() && !player->IsCharmed() &&
         !player->IsMounted() && !player->IsInFlight() && !player->IsFlying() &&
         !player->IsInWater() && !player->GetVehicle() &&
         !player->IsBeingTeleported() && !player->HasStealthAura() &&
@@ -118,7 +119,7 @@ class PlainsrunningPlayerScript final : public PlayerScript
 {
 public:
     PlainsrunningPlayerScript() : PlayerScript("NaxxramasPlainsrunning", {
-        PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_SPELL_CAST, PLAYERHOOK_ON_PLAYER_ENTER_COMBAT,
+        PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_PLAYER_ENTER_COMBAT,
         PLAYERHOOK_ON_MAP_CHANGED, PLAYERHOOK_ON_BEFORE_LOGOUT,
         PLAYERHOOK_ON_BEFORE_TELEPORT, PLAYERHOOK_ON_MODIFY_TRAINER_OFFER,
         PLAYERHOOK_ON_MODIFY_POSITIVE_RUN_RATE, PLAYERHOOK_CAN_RESET_LEARNED_SPELL,
@@ -233,11 +234,6 @@ public:
         if (GetRank(player) != Plainsrunning::Rank::Greater)
             Clear(player);
     }
-    void OnPlayerSpellCast(Player* player, Spell* spell, bool) override
-    {
-        if (spell && !spell->IsTriggered() && !spell->GetSpellInfo()->IsPositive())
-            Clear(player);
-    }
     void OnPlayerMapChanged(Player* player) override { Clear(player); }
     void OnPlayerBeforeLogout(Player* player) override { Clear(player); }
 
@@ -262,6 +258,22 @@ public:
         DiagnosticCharacter = sConfigMgr->GetOption<std::string>("NaxxramasCore.Plainsrunning.DiagnosticCharacter", "");
         if (!DiagnosticCharacter.empty())
             LOG_INFO("server.worldserver", "Plainsrunning diagnostic startup: enabled={}, exact character filter configured", IsEnabled());
+    }
+};
+
+// The native AllSpellScript cast notification occurs after cast validation
+// and execution. Failed cast attempts must not discard momentum.
+class PlainsrunningSpellScript final : public AllSpellScript
+{
+public:
+    PlainsrunningSpellScript() : AllSpellScript("NaxxramasPlainsrunningOffensiveCast", { ALLSPELLHOOK_ON_CAST }) { }
+
+    void OnSpellCast(Spell* spell, Unit* caster, SpellInfo const* info, bool) override
+    {
+        if (!IsEnabled() || !caster || !spell || !info || spell->IsTriggered() || info->IsPositive())
+            return;
+        if (Player* player = caster->ToPlayer())
+            Clear(player);
     }
 };
 
@@ -310,4 +322,5 @@ void AddTaurenPlainsrunningScripts()
     new PlainsrunningWorldScript();
     new PlainsrunningPlayerScript();
     new PlainsrunningUnitScript();
+    new PlainsrunningSpellScript();
 }
