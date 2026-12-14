@@ -285,12 +285,15 @@ INSERT INTO plr_expected_conditions
 SELECT 15,31000,1,0,0,9,0,91002,0,0,0,'PLR Q3 active and incomplete' FROM DUAL
 UNION ALL SELECT 15,31000,1,0,0,48,0,91002,0,1,1,'PLR Q3 not yet credited' FROM DUAL;
 
+CREATE TEMPORARY TABLE plr_source_gossip_menu_option LIKE plr_expected_gossip_menu_option;
+INSERT INTO plr_source_gossip_menu_option SELECT * FROM plr_expected_gossip_menu_option;
 INSERT INTO plr_expected_gossip_menu_option
 (MenuID,OptionID,OptionIcon,OptionText,OptionBroadcastTextID,OptionType,OptionNpcFlag,ActionMenuID,ActionPoiID,BoxCoded,BoxMoney,BoxText,BoxBroadcastTextID,VerifiedBuild)
 SELECT m.base,o.OptionID,o.OptionIcon,o.OptionText,o.OptionBroadcastTextID,o.OptionType,o.OptionNpcFlag,o.ActionMenuID,o.ActionPoiID,o.BoxCoded,o.BoxMoney,o.BoxText,o.BoxBroadcastTextID,o.VerifiedBuild
-FROM plr_expected_gossip_menu_option o JOIN (
+FROM plr_source_gossip_menu_option o JOIN (
  SELECT 31010 AS custom_menu,6228 AS base UNION ALL SELECT 31040,1629 UNION ALL SELECT 31050,5851
 ) m ON o.MenuID=m.custom_menu WHERE o.OptionID=90;
+DROP TEMPORARY TABLE plr_source_gossip_menu_option;
 
 CREATE TEMPORARY TABLE plr_source_conditions LIKE plr_expected_conditions;
 
