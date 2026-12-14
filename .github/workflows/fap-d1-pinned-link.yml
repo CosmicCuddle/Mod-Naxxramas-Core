@@ -1,0 +1,150 @@
+name: FAP D1 isolated pinned Worldserver link
+on:
+  push:
+    branches: [validation/fap-d1-pinned-link]
+    paths: ['.github/workflows/fap-d1-pinned-link.yml']
+permissions:
+  contents: read
+concurrency:
+  group: fap-d1-pinned-link
+  cancel-in-progress: false
+jobs:
+  pinned-link:
+    if: github.repository == 'CosmicCuddle/Mod-Naxxramas-Core' && github.ref == 'refs/heads/validation/fap-d1-pinned-link'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout pinned Core
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/azerothcore-wotlk
+          ref: acda9eeac8b043ef9f0188efa35fbd9c3493c054
+          path: acore
+          persist-credentials: false
+      - name: Checkout pinned Playerbots
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/mod-playerbots
+          ref: 018b786f63b692a98365ddb2777fa21a03cd6b56
+          path: acore/modules/mod-playerbots
+          persist-credentials: false
+      - name: Checkout pinned Individual Progression
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/mod-individual-progression
+          ref: b7d1eaf2260b05266b29f7c30e2c5f87e87821d0
+          path: acore/modules/mod-individual-progression
+          persist-credentials: false
+      - name: Checkout pinned Character Services
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/mod-character-services
+          ref: f43bc2c98aa7a291b673158fd578be304607b5e1
+          path: acore/modules/mod-character-services
+          persist-credentials: false
+      - name: Checkout pinned Naxxramas Core
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/Mod-Naxxramas-Core
+          ref: cbbbb6328016aac1f55f98f5df1f49b2cc277e6b
+          path: acore/modules/mod-naxxramas-core
+          persist-credentials: false
+      - name: Verify exact source pins
+        run: |
+          set -euo pipefail
+          test "$(git -C acore rev-parse HEAD)" = acda9eeac8b043ef9f0188efa35fbd9c3493c054
+          git -C acore rev-parse HEAD
+          test "$(git -C acore/modules/mod-playerbots rev-parse HEAD)" = 018b786f63b692a98365ddb2777fa21a03cd6b56
+          git -C acore/modules/mod-playerbots rev-parse HEAD
+          test "$(git -C acore/modules/mod-individual-progression rev-parse HEAD)" = b7d1eaf2260b05266b29f7c30e2c5f87e87821d0
+          git -C acore/modules/mod-individual-progression rev-parse HEAD
+          test "$(git -C acore/modules/mod-character-services rev-parse HEAD)" = f43bc2c98aa7a291b673158fd578be304607b5e1
+          git -C acore/modules/mod-character-services rev-parse HEAD
+          test "$(git -C acore/modules/mod-naxxramas-core rev-parse HEAD)" = cbbbb6328016aac1f55f98f5df1f49b2cc277e6b
+          git -C acore/modules/mod-naxxramas-core rev-parse HEAD
+      - name: Install compiler dependencies on disposable runner
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git cmake ninja-build g++ clang make pkg-config file libmysqlclient-dev libssl-dev libbz2-dev libreadline-dev libncurses-dev libboost-all-dev
+          g++ --version
+          clang++ --version
+          cmake --version
+          ninja --version
+      - name: Standalone FAP A B C and Plainsrunning regressions
+        run: |
+          set -euo pipefail
+          module=acore/modules/mod-naxxramas-core
+          pb=acore/modules/mod-playerbots
+          testdir="$(mktemp -d)"
+          for compiler in g++ clang++; do
+            for opt in 0 2; do
+              for suite in FeralWeaponScalingPolicyTest FeralWeaponScalingRefreshPolicyTest; do
+                "$compiler" -std=c++17 -O"$opt" -Wall -Wextra -Wpedantic -Werror "$module/tests/$suite.cpp" -o "$testdir/$suite"
+                "$testdir/$suite"
+              done
+              python3 "$pb/tests/run_fap_candidate_scoring.py" --core acore --module "$module" --playerbots "$pb" --cxx "$compiler" --opt "$opt"
+            done
+          done
+          for suite in FeralWeaponScalingPolicyTest FeralWeaponScalingRefreshPolicyTest; do
+            g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all "$module/tests/$suite.cpp" -o "$testdir/$suite"
+            "$testdir/$suite"
+          done
+          python3 "$pb/tests/run_fap_candidate_scoring.py" --core acore --module "$module" --playerbots "$pb" --cxx g++ --opt 2 --sanitize
+          bash "$module/tests/plainsrunning/run.sh"
+      - name: Configure native Worldserver
+        run: |
+          cmake -S acore -B acore-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DMODULES=static -DSCRIPTS=static -DAPPS_BUILD=world-only -DTOOLS_BUILD=none \
+            -DUSE_COREPCH=ON -DUSE_SCRIPTPCH=ON
+      - name: Verify configured translation units and IP include path
+        run: |
+          python3 - <<'PY'
+          import json
+          import shlex
+          from pathlib import Path
+          commands = json.loads(Path("acore-build/compile_commands.json").read_text())
+          for suffix in ("/src/Systems/FeralWeaponScaling.cpp", "/src/Mgr/Item/StatsWeightCalculator.cpp", "/src/Racials/Tauren/Plainsrunning.cpp"):
+              matches = [c for c in commands if c["file"].endswith(suffix)]
+              assert len(matches) == 1, (suffix, len(matches))
+              print("PASS configured", suffix)
+              if suffix.endswith("FeralWeaponScaling.cpp"):
+                  cmd = matches[0]
+                  args = cmd.get("arguments") or shlex.split(cmd["command"])
+                  includes = []
+                  for i, arg in enumerate(args):
+                      if arg in ("-I", "-isystem") and i + 1 < len(args):
+                          includes.append(args[i+1])
+                      elif arg.startswith("-I") and len(arg) > 2:
+                          includes.append(arg[2:])
+                  assert any((Path(cmd["directory"]) / p / "IndividualProgression.h").is_file() and "mod-individual-progression" in p for p in includes), "IP public header not in compile include paths"
+                  print("PASS IP header include path")
+          PY
+      - name: Compile and link only
+        run: cmake --build acore-build --target worldserver --parallel 2
+      - name: Verify linked symbols and preserve build evidence
+        run: |
+          set -euo pipefail
+          binary="$(find acore-build -type f -name worldserver -print -quit)"
+          test -n "$binary"
+          test -s "$binary"
+          test -x "$binary"
+          mkdir -p fap-d1-evidence
+          nm -C --defined-only "$binary" > "$RUNNER_TEMP/fap-d1-symbols.txt"
+          for symbol in 'AddFeralWeaponScalingScripts()' 'Player::CalculateAdditionalFeralWeaponAP()' 'Player::CalculateAdditionalFeralWeaponAPForItem(' 'ScriptMgr::OnPlayerCalculateAdditionalFeralWeaponAP(' 'StatsWeightCalculator::CalculateItem(' 'AddTaurenPlainsrunningScripts()' 'ScriptMgr::OnPlayerModifyPositiveRunRate(' 'ScriptMgr::OnPlayerModifyTrainerOffer(' 'ScriptMgr::OnPlayerCanResetLearnedSpell('; do
+            grep -F "$symbol" "$RUNNER_TEMP/fap-d1-symbols.txt" | tee -a fap-d1-evidence/linked-symbols.txt
+          done
+          sha256sum "$binary" | tee fap-d1-evidence/worldserver.sha256
+          echo 'Pinned supported dependency set only; no full installed-stack or gameplay proof.'
+      - name: Upload link evidence
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fap-d1-link-evidence
+          path: fap-d1-evidence/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Safety boundary
+        if: always()
+        run: echo 'No Worldserver startup, database execution, installation, deployment or stable merge.'
