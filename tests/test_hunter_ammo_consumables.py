@@ -44,7 +44,17 @@ class HunterAmmoSafetyContract(unittest.TestCase):
         self.assertNotIn("void OnUpdate", PROVISION)
 
     def test_no_unapproved_equip_or_quest_minting(self):
-        for denied in ["SetAmmo(", "RemoveAmmo(", "EquipItem(", "bot->DestroyItem(",
+        start = PROVISION.index("bool TrySelectRaidBackupAmmo(")
+        backup = PROVISION[start:PROVISION.index("\n    }", start)]
+        self.assertEqual(PROVISION.count("SetAmmo("), 1)
+        call = backup.index("bot->SetAmmo(policy.standardItem);")
+        before = backup[:call]
+        self.assertIn("if (!currentScopeValidated || !preparedStandardId ||", before)
+        for suffix in ("Enabled", "Raid.AutoSelectBackup.Enabled"):
+            self.assertIn(f'!sConfigMgr->GetOption<bool>("NaxxramasCore.BotConsumables.HunterAmmo.{suffix}", false)', before)
+        self.assertIn("return false;", before[before.index("AutoSelectBackup.Enabled"):])
+        self.assertIn("return bot->GetUInt32Value(PLAYER_AMMO_ID) == policy.standardItem;", backup[call:])
+        for denied in ["RemoveAmmo(", "EquipItem(", "bot->DestroyItem(",
                        "CharacterDatabase.", "WorldDatabase.", "CastSpell(",
                        "AddActionExecutionListener(", "TeleportTo(", "LearnSpell("]:
             with self.subTest(denied=denied):
@@ -95,7 +105,7 @@ class HunterAmmoSafetyContract(unittest.TestCase):
         self.assertIn("IsVanillaRaidAmmoProfile(raidProfile, bot->GetMapId())", PROVISION)
         self.assertIn("WorldBossProgressionAllowed(bot)", PROVISION)
         self.assertIn("level != 60 || bot->GetLevel() != 60", PROVISION)
-        self.assertIn("stats, tracker.Profile);", COMMAND)
+        self.assertIn("stats, tracker.Profile, &tracker);", COMMAND)
         self.assertIn("PremiumEligible(policy, selected,", PROVISION)
         self.assertIn("item->ItemLevel == policy.premiumItemLevel", PROVISION)
         self.assertIn("item->ItemLevel <= 60", PROVISION)
