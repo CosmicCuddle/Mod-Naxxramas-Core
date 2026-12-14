@@ -446,3 +446,16 @@ NaxxramasCore.BotConsumables.WorldBoss.Enabled = 0
 # Plainsrunning is an always-active racial for eligible Tauren with the learned rank.
 # Optional diagnostic character filter; empty disables diagnostics. Read on startup.
 NaxxramasCore.Plainsrunning.DiagnosticCharacter = ""
+
+#####################################
+# Druid - Feral Weapon Scaling (paired development candidate)
+#####################################
+# Additional weapon-derived FAP for Cat, Bear and Dire Bear. Native FAP remains.
+# Each value is a decimal coefficient for the effective IP expansion (0.0-1.2).
+# Default: 0.5 (50% of additional FAP). 0.0 gives native-only FAP for that era.
+# Applies to ordinary fixed-DPS mainhand weapons; scaling-stat weapons remain native.
+# Invalid profile or unresolved IP progression: native FAP only. Restart required.
+# Requires paired AzerothCore integration; not approved for live deployment.
+NaxxramasCore.FeralWeaponScaling.Vanilla = 0.5
+NaxxramasCore.FeralWeaponScaling.TBC = 0.5
+NaxxramasCore.FeralWeaponScaling.WotLK = 0.5
