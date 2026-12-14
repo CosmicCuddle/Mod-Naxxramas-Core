@@ -96,6 +96,18 @@ namespace NaxxramasFeralWeaponScaling
         }
     }
 
+    // Optional Vanilla-only trial: scale the configured era coefficient by
+    // 50% at level 10, increasing one percentage point per level to 100% at 60.
+    // Clamp outside the interval; later eras and disabled mode are unchanged.
+    inline double EffectiveCoefficient(Profiles const& profiles, Era era, unsigned level, bool levelCurveEnabled)
+    {
+        double const coefficient = CoefficientFor(profiles, era);
+        if (!levelCurveEnabled || era != Era::Vanilla || level >= 60)
+            return coefficient;
+        unsigned const clampedLevel = level < 10 ? 10 : level;
+        return coefficient * (static_cast<double>(clampedLevel + 40) / 100.0);
+    }
+
     // Additional AP only; never replace native FAP. Ordinary fixed-DPS weapons
     // only; caller excludes unsupported scaling items and non-feral situations.
     // Use native float DPS multiplication, then truncate the nonnegative result.
