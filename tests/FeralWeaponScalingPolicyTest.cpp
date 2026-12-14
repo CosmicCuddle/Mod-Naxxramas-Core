@@ -54,6 +54,31 @@ int main()
         }
     }
 
+    // Optional level curve: exact baseline when disabled, full strength at cap,
+    // later eras unchanged and no custom FAP for unknown progression.
+    Fap::Profiles const trial{0.5, 0.75, 1.0};
+    CHECK(Fap::EffectiveCoefficient(trial, Era::Vanilla, 1, true) == 0.25);
+    CHECK(Fap::EffectiveCoefficient(trial, Era::Vanilla, 10, true) == 0.25);
+    CHECK(Fap::EffectiveCoefficient(trial, Era::Vanilla, 11, true) == 0.255);
+    CHECK(Fap::EffectiveCoefficient(trial, Era::Vanilla, 60, true) == 0.5);
+    CHECK(Fap::EffectiveCoefficient(trial, Era::Vanilla, 80, true) == 0.5);
+    CHECK(Fap::AdditionalFap(6.5f, Fap::EffectiveCoefficient(trial, Era::Vanilla, 11, true)) == 23);
+    CHECK(Fap::AdditionalFap(6.5f, Fap::EffectiveCoefficient(trial, Era::Vanilla, 11, false)) == 45);
+    CHECK(Fap::AdditionalFap(95.2632f, Fap::EffectiveCoefficient(trial, Era::Vanilla, 60, true)) == 383);
+    for (unsigned level = 0; level <= 100; ++level)
+    {
+        CHECK(Fap::EffectiveCoefficient(trial, Era::Vanilla, level, false) == 0.5);
+        CHECK(Fap::EffectiveCoefficient(trial, Era::TBC, level, true) == 0.75);
+        CHECK(Fap::EffectiveCoefficient(trial, Era::WotLK, level, true) == 1.0);
+        CHECK(Fap::EffectiveCoefficient(trial, Era::Unknown, level, true) == 0.0);
+        CHECK(Fap::EffectiveCoefficient(Fap::Profiles{}, Era::Vanilla, level, true) == 0.0);
+        CHECK(Fap::EffectiveCoefficient(trial, Era::Vanilla, level, true) >= 0.25);
+        CHECK(Fap::EffectiveCoefficient(trial, Era::Vanilla, level, true) <= 0.5);
+        if (level)
+            CHECK(Fap::EffectiveCoefficient(trial, Era::Vanilla, level, true) >=
+                  Fap::EffectiveCoefficient(trial, Era::Vanilla, level - 1, true));
+    }
+
     CHECK(Fap::AdditionalFap(29.0f, 0.5) == 203);
     CHECK(Fap::AdditionalFap(29.0f, 0.75) == 304);
     CHECK(Fap::AdditionalFap(95.2632f, 0.5) == 383);

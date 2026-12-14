@@ -20,6 +20,7 @@ namespace
     // Written only at startup, before players enter the world. No hot reload.
     // Until configuration is loaded, and on invalid configuration, native only.
     Fap::Profiles ActiveProfiles{};
+    bool LevelCurveEnabled = false;
     constexpr char RefreshKey[] = "NaxxramasCore.FeralWeaponScaling.Refresh";
 
     struct RefreshState : DataMap::Base
@@ -79,6 +80,8 @@ namespace
                 return;
             }
             ActiveProfiles = *parsed.values;
+            LevelCurveEnabled = sConfigMgr->GetOption<bool>("NaxxramasCore.FeralWeaponScaling.LevelCurve.Enabled", false, false);
+            LOG_INFO("server.worldserver", "Feral Weapon Scaling: optional Vanilla level curve {}", LevelCurveEnabled ? "enabled" : "disabled");
 #if !NAXXRAMAS_FAP_HAS_IP
             LOG_ERROR("server.worldserver", "Feral Weapon Scaling: Individual Progression public header unavailable; native FAP only");
 #endif
@@ -93,9 +96,11 @@ namespace
 
         void OnPlayerCalculateAdditionalFeralWeaponAP(Player* player, float appliedDps, uint32& additionalAP) override
         {
-            // Core supplies the applied ordinary mainhand DPS, only for eligible
-            // melee forms. No item pointer, damage multiplier or native AP mutation.
-            additionalAP = Fap::AdditionalFap(appliedDps, Fap::CoefficientFor(ActiveProfiles, ResolveEra(player)));
+            // Core supplies eligible ordinary mainhand DPS for applied melee forms
+            // or prospective Feral item scoring. Both use this same policy.
+            // No item pointer, damage multiplier or native AP mutation.
+            additionalAP = player ? Fap::AdditionalFap(appliedDps,
+                Fap::EffectiveCoefficient(ActiveProfiles, ResolveEra(player), player->GetLevel(), LevelCurveEnabled)) : 0;
         }
 
         void OnPlayerLogin(Player* player) override
