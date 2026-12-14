@@ -76,7 +76,16 @@ jobs:
           assert "RemoveAurasDueToSpell(" not in one_shot
           assert "bot->AddAura(pending.SpellId, bot)" in one_shot
           assert "current->GetCasterGUID() != bot->GetGUID()" in one_shot
-          assert "bot->SetAmmo(" not in ammo
+          start = ammo.index("bool TrySelectRaidBackupAmmo(")
+          scope = ammo[start:ammo.index("\n    }", start)]
+          assert ammo.count("SetAmmo(") == 1
+          before = scope[:scope.index("bot->SetAmmo(policy.standardItem);")]
+          assert "if (!currentScopeValidated || !preparedStandardId ||" in before
+          for suffix in ("Enabled", "Raid.AutoSelectBackup.Enabled"):
+              key = "NaxxramasCore.BotConsumables.HunterAmmo." + suffix
+              assert conf.splitlines().count(key + " = 0") == 1, key
+              assert f'!sConfigMgr->GetOption<bool>("{key}", false)' in before
+          assert "return false;" in before[before.index("AutoSelectBackup.Enabled"):]
           assert "bot->AddItem(chosen.itemId, needed)" in ammo
           print("GFPP and Hunter ammo combined source/default contracts PASS")
           PY

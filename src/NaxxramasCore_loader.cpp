@@ -25,6 +25,7 @@ void AddOrcBloodFuryScripts();
 void AddTrollBerserkingScripts();
 void AddBloodElfArcaneTorrentScripts();
 void AddTouchOfTheGraveScripts();
+void AddTaurenPlainsrunningScripts();
 
 // Events
 void AddBrewfestDarkIronAttackScripts();
@@ -72,6 +73,7 @@ void Addmod_naxxramas_coreScripts()
     AddTrollBerserkingScripts();
     AddBloodElfArcaneTorrentScripts();
     AddTouchOfTheGraveScripts();
+    AddTaurenPlainsrunningScripts();
 
     // Events
     AddBrewfestDarkIronAttackScripts();

@@ -1,4 +1,4 @@
-name: MC GFPP full Worldserver newer Grimfeather pinned proof
+name: MC GFPP full Worldserver newer CosmicCuddle pinned proof
 
 on:
   pull_request:
@@ -23,26 +23,33 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 110
     steps:
-      - name: Checkout target updated Grimfeather AzerothCore
+      - name: Checkout target updated CosmicCuddle AzerothCore
         uses: actions/checkout@v4
         with:
-          repository: Grimfeather/azerothcore-wotlk
-          ref: 8daffdabe9202c228e45d833c9a1d399597a15cd
+          repository: CosmicCuddle/azerothcore-wotlk
+          ref: 5780fa07cc1eb434f951a7056fbc1e006d9e92f0
           path: acore
           persist-credentials: false
-      - name: Checkout historical pinned Playerbots
+      - name: Checkout supported pinned Playerbots
         uses: actions/checkout@v4
         with:
-          repository: mod-playerbots/mod-playerbots
-          ref: 037c01418b5d01506917a3db9b44fd56ac5f965c
+          repository: CosmicCuddle/mod-playerbots
+          ref: f463701d0bab3c9be2600766c45ed63c03cfe974
           path: acore/modules/mod-playerbots
           persist-credentials: false
-      - name: Checkout historical pinned Individual Progression
+      - name: Checkout supported pinned Individual Progression
         uses: actions/checkout@v4
         with:
-          repository: Grimfeather/mod-individual-progression
-          ref: 4ff4b5fcc1480348f058c632573143e62d4e3a41
+          repository: CosmicCuddle/mod-individual-progression
+          ref: b7d1eaf2260b05266b29f7c30e2c5f87e87821d0
           path: acore/modules/mod-individual-progression
+          persist-credentials: false
+      - name: Checkout pinned Character Services
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/mod-character-services
+          ref: f43bc2c98aa7a291b673158fd578be304607b5e1
+          path: acore/modules/mod-character-services
           persist-credentials: false
       - name: Checkout exact GFPP draft source
         uses: actions/checkout@v4
@@ -50,12 +57,13 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: acore/modules/mod-naxxramas-core
           persist-credentials: false
-      - name: Verify exact four revisions and disabled GFPP default
+      - name: Verify five exact revisions and disabled GFPP default
         run: |
           set -euo pipefail
-          test "$(git -C acore rev-parse HEAD)" = 8daffdabe9202c228e45d833c9a1d399597a15cd
-          test "$(git -C acore/modules/mod-playerbots rev-parse HEAD)" = 037c01418b5d01506917a3db9b44fd56ac5f965c
-          test "$(git -C acore/modules/mod-individual-progression rev-parse HEAD)" = 4ff4b5fcc1480348f058c632573143e62d4e3a41
+          test "$(git -C acore rev-parse HEAD)" = 5780fa07cc1eb434f951a7056fbc1e006d9e92f0
+          test "$(git -C acore/modules/mod-playerbots rev-parse HEAD)" = f463701d0bab3c9be2600766c45ed63c03cfe974
+          test "$(git -C acore/modules/mod-individual-progression rev-parse HEAD)" = b7d1eaf2260b05266b29f7c30e2c5f87e87821d0
+          test "$(git -C acore/modules/mod-character-services rev-parse HEAD)" = "f43bc2c98aa7a291b673158fd578be304607b5e1"
           test "$(git -C acore/modules/mod-naxxramas-core rev-parse HEAD)" = "${{ github.event.pull_request.head.sha || github.sha }}"
           grep -Fqx 'NaxxramasCore.BotConsumables.MC.GreaterFireProtection.OneShotEnabled = 0' acore/modules/mod-naxxramas-core/conf/mod_naxxramas_core.conf.dist
       - name: Run native one-shot timer and source regression tests
@@ -104,6 +112,6 @@ jobs:
       - name: State CI-only, default-off and no-release boundary
         if: always()
         run: |
-          echo "Uses newer Grimfeather core plus historical provisional Playerbots/IP CI pins."
+          echo "Uses supported CosmicCuddle Core, Playerbots, IP and Character Services pins."
           echo "No owner's installed-source or future Playerbots/IP revisions verified."
           echo "No Worldserver launched, SQL/DBC applied, GFPP enabled, inventory changed, or S5/S6/S7 approved."

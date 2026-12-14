@@ -439,3 +439,10 @@ NaxxramasCore.Playerbots.GolemaggActionAudit.AllowedBotName = ""
 # Initial outdoor policy: no automatic aura reapplications; existing buffs expire naturally.
 # Do not enable on production until the release is approved.
 NaxxramasCore.BotConsumables.WorldBoss.Enabled = 0
+
+#####################################
+# Tauren - Plainsrunning
+#####################################
+# Plainsrunning is an always-active racial for eligible Tauren with the learned rank.
+# Optional diagnostic character filter; empty disables diagnostics. Read on startup.
+NaxxramasCore.Plainsrunning.DiagnosticCharacter = ""
