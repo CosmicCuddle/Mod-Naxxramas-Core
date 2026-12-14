@@ -87,5 +87,24 @@ int main()
     CHECK(published == 767 && refreshes == 6);
     reconcile(0); // native form gate selects no custom bonus
     CHECK(published == 0 && refreshes == 7);
+    // Model a level change with the weapon still equipped. Runtime and
+    // prospective item scoring both dispatch through the same coefficient hook.
+    Fap::Profiles const trial{0.5, 0.5, 0.5};
+    auto curveBonus = [&](unsigned level, bool enabled)
+    {
+        return Fap::AdditionalFap(6.5f,
+            Fap::EffectiveCoefficient(trial, Era::Vanilla, level, enabled));
+    };
+    std::uint32_t current = curveBonus(11, true);
+    CHECK(current == 23);
+    CHECK(!Fap::NeedsRefresh(current, curveBonus(11, true)));
+    CHECK(Fap::NeedsRefresh(current, curveBonus(13, true)));
+    current = curveBonus(13, true);
+    CHECK(current == 24);
+    CHECK(!Fap::NeedsRefresh(current, curveBonus(13, true)));
+    CHECK(curveBonus(60, true) == curveBonus(60, false));
+    CHECK(curveBonus(11, false) == 45);
+    CHECK(curveBonus(11, true) < curveBonus(11, false));
+    CHECK(curveBonus(60, true) == 45);
     std::cout << checks << " checks passed\n";
 }
