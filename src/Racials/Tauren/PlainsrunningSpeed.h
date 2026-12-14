@@ -7,9 +7,9 @@ namespace Plainsrunning
 {
 // Resolve rank independently of lower-rank spellbook activity. Only the
 // purchased rank can replace the free rank. Caller supplies eligibility.
-constexpr Rank SelectRank(bool enabled, bool tauren, bool basic, bool greater)
+constexpr Rank SelectRank(bool tauren, bool basic, bool greater)
 {
-    return !enabled || !tauren ? Rank::None :
+    return !tauren ? Rank::None :
         greater ? Rank::Greater : basic ? Rank::Basic : Rank::None;
 }
 

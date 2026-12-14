@@ -8,12 +8,11 @@ void check(bool good, char const* message) { if (!good) throw std::runtime_error
 void rate(float actual, float expected, char const* message) { check(std::fabs(actual-expected)<0.00001f,message); }
 int main()
 {
-    check(SelectRank(false,true,true,true)==Rank::None,"disabled");
-    check(SelectRank(true,false,true,true)==Rank::None,"other race");
-    check(SelectRank(true,true,false,false)==Rank::None,"unknown");
-    check(SelectRank(true,true,true,false)==Rank::Basic,"basic");
-    check(SelectRank(true,true,true,true)==Rank::Greater,"higher only");
-    check(SelectRank(true,true,false,true)==Rank::Greater,"greater alone");
+    check(SelectRank(false,true,true)==Rank::None,"other race");
+    check(SelectRank(true,false,false)==Rank::None,"unknown");
+    check(SelectRank(true,true,false)==Rank::Basic,"basic");
+    check(SelectRank(true,true,true)==Rank::Greater,"higher only");
+    check(SelectRank(true,false,true)==Rank::Greater,"greater alone");
     for (uint32_t form : {0u,3u,17u,18u,19u})
     {
         check(SelectFormRank(Rank::Basic,form)==Rank::Basic,"basic permitted form");

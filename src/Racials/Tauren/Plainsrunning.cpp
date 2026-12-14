@@ -14,13 +14,9 @@
 #include "SpellAuras.h"
 #include "Spell.h"
 #include "SpellInfo.h"
-#include <atomic>
 
 namespace
 {
-// Startup-only setting: a restart is required to change this value.
-std::atomic<bool> FeatureEnabled{Plainsrunning::DefaultEnabled};
-bool IsEnabled() { return FeatureEnabled.load(); }
 // Startup-only exact character selector; empty disables per-player diagnostics.
 std::string DiagnosticCharacter;
 constexpr char DiagnosticKey[] = "NaxxramasCore.Plainsrunning.Diagnostic";
@@ -64,7 +60,7 @@ Plainsrunning::Rank GetRank(Player const* player)
     static_assert(FORM_NONE == 0 && FORM_GHOSTWOLF == 16 && FORM_CAT == 1 && FORM_BEAR == 5 && FORM_DIREBEAR == 8 && FORM_TRAVEL == 3 &&
         FORM_BATTLESTANCE == 17 && FORM_DEFENSIVESTANCE == 18 && FORM_BERSERKERSTANCE == 19,
         "Plainsrunning form mapping must match native definitions");
-    auto const learned = Plainsrunning::SelectRank(IsEnabled(),
+    auto const learned = Plainsrunning::SelectRank(
         player->getRace(true) == RACE_TAUREN,
         player->HasSpell(Plainsrunning::BasicSpell),
         player->HasSpell(Plainsrunning::GreaterSpell));
@@ -131,8 +127,8 @@ public:
         bool const eligible = rank != Plainsrunning::Rank::None && IsEligible(player);
         bool const diagnostic = DiagnosticDue(player, elapsed);
         if (diagnostic)
-            LOG_INFO("server.worldserver", "Plainsrunning diagnostic: enabled={} race={} basic={} greater={} rank={} eligible={} world={} alive={} combat={} mounted={} flight={} flying={} water={} vehicle={} teleport={} stealth={} form={} map={} instance={} outdoors={}",
-                IsEnabled(), uint32(player->getRace(true)), player->HasSpell(Plainsrunning::BasicSpell), player->HasSpell(Plainsrunning::GreaterSpell), uint32(rank), eligible,
+            LOG_INFO("server.worldserver", "Plainsrunning diagnostic: race={} basic={} greater={} rank={} eligible={} world={} alive={} combat={} mounted={} flight={} flying={} water={} vehicle={} teleport={} stealth={} form={} map={} instance={} outdoors={}",
+                uint32(player->getRace(true)), player->HasSpell(Plainsrunning::BasicSpell), player->HasSpell(Plainsrunning::GreaterSpell), uint32(rank), eligible,
                 player->IsInWorld(), player->IsAlive(), player->IsInCombat(), player->IsMounted(), player->IsInFlight(), player->IsFlying(), player->IsInWater(),
                 bool(player->GetVehicle()), player->IsBeingTeleported(), player->HasStealthAura(), uint32(player->GetShapeshiftForm()), bool(player->FindMap()),
                 player->FindMap() && player->FindMap()->Instanceable(), player->IsOutdoors());
@@ -188,9 +184,9 @@ public:
             return;
         bool const tauren = player->getRace(true) == RACE_TAUREN;
         bool const permitted = buying ? Plainsrunning::CanBuyTraining(spell, trainer->GetEntry(),
-            tauren, IsEnabled(), player->GetLevel(),
+            tauren, player->GetLevel(),
             player->HasSpell(Plainsrunning::BasicSpell), player->HasSpell(Plainsrunning::GreaterSpell)) :
-            Plainsrunning::CanListTraining(spell, trainer->GetEntry(), tauren, IsEnabled());
+            Plainsrunning::CanListTraining(spell, trainer->GetEntry(), tauren);
         allowed = allowed && permitted;
         cost = Plainsrunning::TrainingCost(spell, baseCost, 1.0f);
         verifyDirectLearning = true;
@@ -212,8 +208,8 @@ public:
             return offer.SpellID == int32(Plainsrunning::GreaterSpell);
         });
         bool present = it != list.Spells.end();
-        LOG_INFO("server.worldserver", "Plainsrunning trainer diagnostic: enabled={} npc={} level={} basic={} greater={} fit={} present={} state={} cost={}",
-            IsEnabled(), trainer->GetEntry(), uint32(player->GetLevel()), player->HasSpell(Plainsrunning::BasicSpell),
+        LOG_INFO("server.worldserver", "Plainsrunning trainer diagnostic: npc={} level={} basic={} greater={} fit={} present={} state={} cost={}",
+            trainer->GetEntry(), uint32(player->GetLevel()), player->HasSpell(Plainsrunning::BasicSpell),
             player->HasSpell(Plainsrunning::GreaterSpell), player->IsSpellFitByClassAndRace(Plainsrunning::GreaterSpell),
             present, present ? int32(it->Usable) : -1, present ? it->MoneyCost : -1);
     }
@@ -226,7 +222,7 @@ public:
     void OnPlayerLogin(Player* player) override
     {
         Clear(player);
-        // Clear any saved display aura even when the feature is disabled.
+        // Clear any saved display aura before rebuilding movement momentum.
         SyncMomentumAura(player, 0);
     }
     void OnPlayerMapChanged(Player* player) override { Clear(player); }
@@ -248,11 +244,9 @@ public:
 
     void OnStartup() override
     {
-        FeatureEnabled.store(sConfigMgr->GetOption<bool>(
-            "NaxxramasCore.Plainsrunning.Enabled", Plainsrunning::DefaultEnabled));
         DiagnosticCharacter = sConfigMgr->GetOption<std::string>("NaxxramasCore.Plainsrunning.DiagnosticCharacter", "");
         if (!DiagnosticCharacter.empty())
-            LOG_INFO("server.worldserver", "Plainsrunning diagnostic startup: enabled={}, exact character filter configured", IsEnabled());
+            LOG_INFO("server.worldserver", "Plainsrunning diagnostic startup: exact character filter configured");
     }
 };
 
@@ -265,7 +259,7 @@ public:
 
     void OnSpellCast(Spell* spell, Unit* caster, SpellInfo const* info, bool) override
     {
-        if (!IsEnabled() || !caster || !spell || !info || spell->IsTriggered() || info->IsPositive())
+        if (!caster || !spell || !info || spell->IsTriggered() || info->IsPositive())
             return;
         if (Player* player = caster->ToPlayer())
             if (GetRank(player) == Plainsrunning::Rank::Greater)
@@ -282,7 +276,7 @@ public:
     void OnDamage(Unit* attacker, Unit* victim, uint32& damage) override
     {
         // No damage modification. This hook is before final damage resolution.
-        if (!damage || !IsEnabled())
+        if (!damage)
             return;
         if (attacker && attacker != victim)
             if (Player* player = attacker->ToPlayer())

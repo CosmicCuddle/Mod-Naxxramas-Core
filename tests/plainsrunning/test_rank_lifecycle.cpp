@@ -10,7 +10,6 @@ struct Learned { bool temporary; unsigned specMask; };
 struct CharacterModel
 {
     bool tauren = true;
-    bool enabled = true;
     std::map<unsigned, Learned> spells;
 
     bool Has(unsigned spell) const
@@ -25,7 +24,7 @@ struct CharacterModel
     }
     Rank CurrentRank() const
     {
-        return SelectRank(enabled, tauren, Has(BasicSpell), Has(GreaterSpell));
+        return SelectRank(tauren, Has(BasicSpell), Has(GreaterSpell));
     }
     // Models the verified reset loop + proposed hook, including native removal
     // of higher rank when Basic is removed. Defaults restore Basic for Tauren.
@@ -68,18 +67,16 @@ int main()
     check(buyer.HasPermanentGreater(),"learned row retained after race change");
     check(buyer.CurrentRank()==Rank::None,"non-Tauren receives no bonus");
     check(ComposeRunRate(1.0f,buyer.CurrentRank(),true,120)==1.0f,"no other-race speed");
-    check(!CanListTraining(GreaterSpell,RidingTrainer,buyer.tauren,buyer.enabled),"non-Tauren cannot see offer");
+    check(!CanListTraining(GreaterSpell,RidingTrainer,buyer.tauren),"non-Tauren cannot see offer");
     buyer.ResetSpells();
     check(buyer.Has(BasicSpell)&&buyer.HasPermanentGreater(),"reset preserves both paid ranks on other race");
     check(!buyer.Has(20550),"unrelated spell follows normal reset model");
-    buyer.enabled=false;
     buyer.RelogAs(true);
-    check(buyer.CurrentRank()==Rank::None,"return while disabled gives no benefit");
+    check(buyer.CurrentRank()==Rank::Greater,"return restores paid rank eligibility automatically");
     buyer.ResetSpells();
-    check(buyer.HasPermanentGreater(),"reset while disabled preserves purchase");
-    buyer.enabled=true;
-    check(buyer.CurrentRank()==Rank::Greater,"return and enable restores paid rank eligibility");
-    check(!CanBuyTraining(GreaterSpell,RidingTrainer,true,true,60,buyer.Has(BasicSpell),buyer.Has(GreaterSpell)),"already purchased cannot buy again");
+    check(buyer.HasPermanentGreater(),"reset after returning preserves purchase");
+    check(buyer.CurrentRank()==Rank::Greater,"paid rank stays active after reset");
+    check(!CanBuyTraining(GreaterSpell,RidingTrainer,true,60,buyer.Has(BasicSpell),buyer.Has(GreaterSpell)),"already purchased cannot buy again");
     check(buyer.spells.at(GreaterSpell).specMask==255,"spec mask retained");
     CharacterModel free;
     free.spells={{BasicSpell,{false,255}}};

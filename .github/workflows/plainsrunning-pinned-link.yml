@@ -50,7 +50,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           path: acore/modules/mod-naxxramas-core
           persist-credentials: false
-      - name: Verify pins and default-off feature
+      - name: Verify pins and always-active racial policy
         run: |
           set -euo pipefail
           test "$(git -C acore rev-parse HEAD)" = 5780fa07cc1eb434f951a7056fbc1e006d9e92f0
@@ -58,7 +58,10 @@ jobs:
           test "$(git -C acore/modules/mod-individual-progression rev-parse HEAD)" = b7d1eaf2260b05266b29f7c30e2c5f87e87821d0
           test "$(git -C acore/modules/mod-character-services rev-parse HEAD)" = f43bc2c98aa7a291b673158fd578be304607b5e1
           test "$(git -C acore/modules/mod-naxxramas-core rev-parse HEAD)" = "$MODULE_SHA"
-          grep -Fx 'NaxxramasCore.Plainsrunning.Enabled = 0' acore/modules/mod-naxxramas-core/conf/mod_naxxramas_core.conf.dist
+          if grep -F 'NaxxramasCore.Plainsrunning.Enabled' acore/modules/mod-naxxramas-core/conf/mod_naxxramas_core.conf.dist acore/modules/mod-naxxramas-core/src/Racials/Tauren/Plainsrunning.cpp; then
+            echo 'Obsolete Plainsrunning activation switch found'
+            exit 1
+          fi
           for f in acore/modules/mod-naxxramas-core/docs/install/plainsrunning/*.sql; do
             grep -Fx 'ROLLBACK;' "$f"
           done

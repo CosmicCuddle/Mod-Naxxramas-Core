@@ -5,11 +5,11 @@ These SQL files are **rollback-only previews**. They belong outside the automati
 ## Dependencies
 
 - Generic engine hooks: CosmicCuddle/azerothcore-wotlk at 5780fa07cc1eb434f951a7056fbc1e006d9e92f0.
-- Naxxramas Core racial source: ca3f2a75f19c7fddfa231f934198beecf6902596.
-- Matching candidate Spell.dbc (server and client), candidate SHA-256 b8d91f8ef9c9b239f864af1e3cad27961ac8a21e2353aed4254da169c28730dc.
+- Naxxramas Core: use the exact reviewed release candidate. Prior owner-tested gameplay revision: bd7f4a23e85366e36972d92a0cfd6d99f87cdb57 (dedicated CI run 49172527456); always-active follow-up requires its own validation.
+- Matching Spell.dbc and SkillLineAbility.dbc on server and client. Owner-reported active server SHA-256: Spell a8965c5a0cccf0dbc30ffedf38fc2b4e17d5534b4c03612b6b2e037bc7817302; SkillLineAbility 13e175843bde36a4d066b814d17bf20bb695198ec7fdf5c46578fe7885a5a351. Verify actual bytes and client patch before use.
 - Final spell ID clearance and actual installed schema checks.
-- Feature remains default OFF; restart-only activation.
-- The 100g fixed trainer price remains provisional.
+- Plainsrunning is always active for eligible Tauren with the learned rank; no enable switch. Install matching DBC/SQL prerequisites before deploying the binary. Optional diagnostic filter only.
+- Approved Greater Plainsrunning price: fixed 100g, Kar Stormsinger only, level 40, no riding requirement.
 
 ## Preview order
 
@@ -21,6 +21,6 @@ These SQL files are **rollback-only previews**. They belong outside the automati
 
 ## Release gates
 
-Compile and link the exact Core/module pair in isolation. Exercise both ranks, trainer purchase and refund, ordinary riding, spell reset, race-change round trip, reload/relog, feature off/on, movement restrictions and client buff presentation. Test with Playerbots and Individual Progression. Run the standalone model suites with bash tests/plainsrunning/run.sh (150 assertions per mode); these do not exercise native server callbacks.
+Compile and link the exact Core/module pair in isolation. Exercise both ranks, trainer purchase and refund, ordinary riding, spell reset, race-change round trip, reload/relog, automatic racial activation without an enable setting, movement restrictions and client buff presentation. Test with Playerbots and Individual Progression. Run the standalone model suites with bash tests/plainsrunning/run.sh; these do not exercise native server callbacks.
 
-Final installation needs owner approval and the actual changed DBC files, original backups, record-level export and reproducibility helper. Back up world and character databases, deployed binaries, source revisions, configuration and client patch before installation. Preserve purchased-rank data on disablement; do not issue a broad spell-row deletion as rollback. Final install and rollback scripts must be reviewed against the verified deployed baseline. No live installation or merge is authorised by this document.
+Final installation needs owner approval and the actual changed DBC files, original backups, record-level export and reproducibility helper. Back up world and character databases, deployed binaries, source revisions, configuration and client patch before installation. Preserve purchased-rank data on rollback; do not issue a broad spell-row deletion as rollback. Final install and rollback scripts must be reviewed against the verified deployed baseline. No live installation or merge is authorised by this document.

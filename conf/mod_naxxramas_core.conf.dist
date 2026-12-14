@@ -441,8 +441,8 @@ NaxxramasCore.Playerbots.GolemaggActionAudit.AllowedBotName = ""
 NaxxramasCore.BotConsumables.WorldBoss.Enabled = 0
 
 #####################################
-# Tauren - Plainsrunning (development)
+# Tauren - Plainsrunning
 #####################################
-# Default OFF. Do not enable until native integration and DBC/SQL/gameplay tests pass.
-# Read on Worldserver startup; restart required. Does not remove purchased ranks.
-NaxxramasCore.Plainsrunning.Enabled = 0
+# Plainsrunning is an always-active racial for eligible Tauren with the learned rank.
+# Optional diagnostic character filter; empty disables diagnostics. Read on startup.
+NaxxramasCore.Plainsrunning.DiagnosticCharacter = ""
