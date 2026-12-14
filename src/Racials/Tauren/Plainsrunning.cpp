@@ -183,10 +183,14 @@ public:
         if (spell != Plainsrunning::GreaterSpell)
             return;
         bool const tauren = player->getRace(true) == RACE_TAUREN;
+        bool const riteRewarded = Plainsrunning::AllRiteQuestsRewarded([player](uint32 quest)
+        {
+            return player->GetQuestRewardStatus(quest);
+        });
         bool const permitted = buying ? Plainsrunning::CanBuyTraining(spell, trainer->GetEntry(),
             tauren, player->GetLevel(),
-            player->HasSpell(Plainsrunning::BasicSpell), player->HasSpell(Plainsrunning::GreaterSpell)) :
-            Plainsrunning::CanListTraining(spell, trainer->GetEntry(), tauren);
+            player->HasSpell(Plainsrunning::BasicSpell), player->HasSpell(Plainsrunning::GreaterSpell), riteRewarded) :
+            Plainsrunning::CanListTraining(spell, trainer->GetEntry(), tauren, riteRewarded);
         allowed = allowed && permitted;
         cost = Plainsrunning::TrainingCost(spell, baseCost, 1.0f);
         verifyDirectLearning = true;
