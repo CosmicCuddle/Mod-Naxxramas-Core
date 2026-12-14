@@ -459,3 +459,9 @@ NaxxramasCore.Plainsrunning.DiagnosticCharacter = ""
 NaxxramasCore.FeralWeaponScaling.Vanilla = 0.5
 NaxxramasCore.FeralWeaponScaling.TBC = 0.5
 NaxxramasCore.FeralWeaponScaling.WotLK = 0.5
+# Optional trial: Vanilla only. Multiply Vanilla coefficient by 0.50 at level 10,
+# rising linearly to 1.00 at level 60; clamp outside that range.
+# At Vanilla = 0.5 this gives 25% at level 10 and 50% at level 60.
+# 0 = original flat scaling; 1 = gradual scaling. Native FAP is unchanged.
+# Later era coefficients are unchanged. Restart required; no hot reload.
+NaxxramasCore.FeralWeaponScaling.LevelCurve.Enabled = 0
