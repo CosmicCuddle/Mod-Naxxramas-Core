@@ -24,3 +24,19 @@ This branch is isolated. No live SQL, DBC, binary, configuration, or stable merg
 - Branch created; item and loot preview drafted, source-schema columns inspected. No SQL execution, native compilation, gameplay testing or deployment performed.
 - Existing trainer code has list and purchase hooks. Need exact quest reward state check in both paths; review automatic bot training separately. Trainer 37 is shared. Preserve unrelated spells and price calculations.
 - Current source Rank 2 grace is 10 seconds before progressive decay, not planner's stated 30-second retention. Keep installed mechanics unchanged and verify live revision.
+
+## Development checkpoint — trainer and DBC
+
+- The owner confirmed current Rank 1/2 mappings, Tauren starting spell, shared trainer 37, Greater rank cost 1000000 copper, no riding prerequisite and no spell_script_names rows for 90067–90069.
+- 06_trainer_price_preview.sql prepares the approved 150000 copper price on an assembled disposable world copy. Do not release it separately.
+- Commit dac09423466cb8468fd38031521a1c2f293b9497 adds the native trainer list and buy guard for **all nine** rewarded quest IDs 91000–91008. The extra all-nine check protects the intended progression even if an individual final quest reward is present without its prerequisites. Existing known-spell preservation and movement are unchanged. Native integration and other learning paths remain untested.
+- Standalone test_trainer.cpp: 1573/1573 checks passed in debug with UBSan and optimised builds (g++ C++17, -Wall -Wextra -Werror). Local header and test Git blob hashes matched committed files. All 512 rewarded-state combinations covered. Not a native worldserver build; other model tests not run in this checkpoint.
+- Item.dbc candidate built privately from owner's 46142-record WDBC (8 fields, 32 bytes/row), appending four new records only. All existing record bytes, order and string block preserved; header count 46146. The four display IDs and actual icon strings verified against owner ItemDisplayInfo.dbc. Original files not changed. Candidate is not published in the repository.
+- Item.dbc field order: ID, ClassID, SubclassID, SoundOverrideSubclassID, Material, DisplayInfoID, InventoryType, SheatheType. New candidate rows:
+  - 91000,12,0,-1,0,24690,0,0
+  - 91001,12,0,-1,0,58200,0,0
+  - 91002,12,0,-1,0,4433,0,0
+  - 91003,15,0,-1,0,6629,0,0
+  Material 0 and sound override -1 match current SQL template defaults; verify actual client behavior. Reuse existing icons. Rebuild against the then-current DBC if it changes before release. No QuestXP, Spell or other DBC edits yet.
+- QuestXP owner file has 100 rows, 11 fields; level 41 alone needs multiple distinct target rewards not available in a single unused difficulty index. Exact XP remains open; do not alter shared XP entries affecting unrelated quests.
+- Still required: gossip entry/credit integration, private ceremony, spawn placement, exact XP, bot auto-learning review, assembled SQL tests, native compilation, client and gameplay regression, approval and release.
