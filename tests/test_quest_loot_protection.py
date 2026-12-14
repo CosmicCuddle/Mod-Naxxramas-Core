@@ -444,9 +444,10 @@ class QuestLootProtectionContract(unittest.TestCase):
                 self.assertIn(claim, DOC)
 
     def test_workflow_pins_exact_head_and_does_not_upload(self):
-        self.assertIn("8daffdabe9202c228e45d833c9a1d399597a15cd", WORKFLOW)
-        self.assertIn("037c01418b5d01506917a3db9b44fd56ac5f965c", WORKFLOW)
-        self.assertIn("4ff4b5fcc1480348f058c632573143e62d4e3a41", WORKFLOW)
+        self.assertIn("5780fa07cc1eb434f951a7056fbc1e006d9e92f0", WORKFLOW)
+        self.assertIn("f463701d0bab3c9be2600766c45ed63c03cfe974", WORKFLOW)
+        self.assertIn("b7d1eaf2260b05266b29f7c30e2c5f87e87821d0", WORKFLOW)
+        self.assertIn("f43bc2c98aa7a291b673158fd578be304607b5e1", WORKFLOW)
         self.assertIn("github.event.pull_request.head.sha", WORKFLOW)
         self.assertNotIn("actions/upload-artifact", WORKFLOW)
         self.assertNotIn("actions/upload-pages-artifact", WORKFLOW)

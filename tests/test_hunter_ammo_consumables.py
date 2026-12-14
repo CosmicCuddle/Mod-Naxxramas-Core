@@ -159,7 +159,8 @@ class HunterAmmoSafetyContract(unittest.TestCase):
             self.assertNotIn("upload-artifact", text)
             self.assertNotIn("actions/upload", text)
             self.assertIn("github.event.pull_request.head.sha", text)
-        self.assertIn("8daffdabe9202c228e45d833c9a1d399597a15cd", pinned)
+        for revision in ("5780fa07cc1eb434f951a7056fbc1e006d9e92f0", "f463701d0bab3c9be2600766c45ed63c03cfe974", "b7d1eaf2260b05266b29f7c30e2c5f87e87821d0", "f43bc2c98aa7a291b673158fd578be304607b5e1"):
+            self.assertIn(revision, pinned)
         self.assertNotIn("a66f1bede6f5d905d9ab815715b4e2ee1c1f48e7", pinned)
         self.assertIn("cmake --build acore-build --target worldserver", pinned)
 
