@@ -1,9 +1,9 @@
 -- The Rite of the Eternal Plains | CosmicCuddle | planner v1.5 pp.6,10,11,22
 -- DEVELOPMENT PREVIEW ONLY; assembled disposable world copy; InnoDB.
--- No NPC entry-menu changes or credit actions. Do not start worldserver with incomplete package.
+-- Reserved conversation menus only; entry integration in 08 and native credit adapter required.
 -- Opening greetings are provisional bridging text, not recovered planner dialogue.
 -- Existing NPC menus, flags and AI are untouched. Verify $N substitutions in client gossip.
--- Final selections require separately tested, per-character credit handling.
+-- All PLR options use list ID 90, not Cairne's existing action 0. Native credit adapter handles final selections.
 SET NAMES utf8mb4;
 START TRANSACTION;
 SET @plr_gossip_ok := (
@@ -67,69 +67,69 @@ SELECT v.MenuID,v.TextID FROM (
 SELECT ROW_COUNT() AS gossip_menu_expected_21;
 INSERT INTO gossip_menu_option (MenuID,OptionID,OptionIcon,OptionText,OptionType,OptionNpcFlag,ActionMenuID)
 SELECT v.MenuID,v.OptionID,v.OptionIcon,v.OptionText,v.OptionType,v.OptionNpcFlag,v.ActionMenuID FROM (
- SELECT 31010 AS MenuID, 0 AS OptionID, 0 AS OptionIcon, 'Elder Stonehoof sent me to hear your wisdom.' AS OptionText, 1 AS OptionType, 1 AS OptionNpcFlag, 31011 AS ActionMenuID
- UNION ALL SELECT 31011, 0, 0, 'How do we honour both?', 1, 1, 31012
- UNION ALL SELECT 31020, 0, 0, 'I seek the wisdom of our ancestors.', 1, 1, 31021
- UNION ALL SELECT 31021, 0, 0, 'What can I learn from their hardships?', 1, 1, 31022
- UNION ALL SELECT 31030, 0, 0, 'Elder Stonehoof has asked me to seek your guidance.', 1, 1, 31031
- UNION ALL SELECT 31031, 0, 0, 'How may I help preserve them?', 1, 1, 31032
- UNION ALL SELECT 31040, 0, 0, 'Elder Stonehoof has guided me on a pilgrimage.', 1, 1, 31041
- UNION ALL SELECT 31041, 0, 0, 'I have learned that we must protect our kin and take only what we need from the land.', 1, 1, 31042
- UNION ALL SELECT 31042, 0, 0, 'I have found the teachings of the Earth Mother in lands far beyond Mulgore.', 1, 1, 31043
- UNION ALL SELECT 31043, 0, 0, 'Elder Stonehoof helped me remember the journeys of our ancestors.', 1, 1, 31044
- UNION ALL SELECT 31044, 0, 0, 'What remains for me to learn?', 1, 1, 31045
- UNION ALL SELECT 31050, 0, 0, 'Hamuul Runetotem has sent me to speak with you.', 1, 1, 31051
- UNION ALL SELECT 31051, 0, 0, 'I have learned of our people’s lives before we settled in Mulgore.', 1, 1, 31052
- UNION ALL SELECT 31052, 0, 0, 'Vark Battlescar spoke of the hardships our people endured at the hands of the centaur.', 1, 1, 31053
- UNION ALL SELECT 31053, 0, 0, 'Why is it important that we undertake this pilgrimage?', 1, 1, 31054
- UNION ALL SELECT 31054, 0, 0, 'I will honour our traditions and carry their wisdom with me.', 1, 1, 31055
+ SELECT 31010 AS MenuID, 90 AS OptionID, 0 AS OptionIcon, 'Elder Stonehoof sent me to hear your wisdom.' AS OptionText, 1 AS OptionType, 1 AS OptionNpcFlag, 31011 AS ActionMenuID
+ UNION ALL SELECT 31011, 90, 0, 'How do we honour both?', 1, 1, 31012
+ UNION ALL SELECT 31020, 90, 0, 'I seek the wisdom of our ancestors.', 1, 1, 31021
+ UNION ALL SELECT 31021, 90, 0, 'What can I learn from their hardships?', 1, 1, 31022
+ UNION ALL SELECT 31030, 90, 0, 'Elder Stonehoof has asked me to seek your guidance.', 1, 1, 31031
+ UNION ALL SELECT 31031, 90, 0, 'How may I help preserve them?', 1, 1, 31032
+ UNION ALL SELECT 31040, 90, 0, 'Elder Stonehoof has guided me on a pilgrimage.', 1, 1, 31041
+ UNION ALL SELECT 31041, 90, 0, 'I have learned that we must protect our kin and take only what we need from the land.', 1, 1, 31042
+ UNION ALL SELECT 31042, 90, 0, 'I have found the teachings of the Earth Mother in lands far beyond Mulgore.', 1, 1, 31043
+ UNION ALL SELECT 31043, 90, 0, 'Elder Stonehoof helped me remember the journeys of our ancestors.', 1, 1, 31044
+ UNION ALL SELECT 31044, 90, 0, 'What remains for me to learn?', 1, 1, 31045
+ UNION ALL SELECT 31050, 90, 0, 'Hamuul Runetotem has sent me to speak with you.', 1, 1, 31051
+ UNION ALL SELECT 31051, 90, 0, 'I have learned of our people’s lives before we settled in Mulgore.', 1, 1, 31052
+ UNION ALL SELECT 31052, 90, 0, 'Vark Battlescar spoke of the hardships our people endured at the hands of the centaur.', 1, 1, 31053
+ UNION ALL SELECT 31053, 90, 0, 'Why is it important that we undertake this pilgrimage?', 1, 1, 31054
+ UNION ALL SELECT 31054, 90, 0, 'I will honour our traditions and carry their wisdom with me.', 1, 1, 31055
 ) v WHERE @plr_gossip_ok=1;
 SELECT ROW_COUNT() AS gossip_menu_option_expected_16;
 INSERT INTO conditions (SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,ConditionTypeOrReference,ConditionTarget,ConditionValue1,ConditionValue2,ConditionValue3,NegativeCondition,Comment)
 SELECT v.SourceTypeOrReferenceId,v.SourceGroup,v.SourceEntry,v.SourceId,v.ElseGroup,v.ConditionTypeOrReference,v.ConditionTarget,v.ConditionValue1,v.ConditionValue2,v.ConditionValue3,v.NegativeCondition,v.Comment FROM (
- SELECT 15 AS SourceTypeOrReferenceId, 31010 AS SourceGroup, 0 AS SourceEntry, 0 AS SourceId, 0 AS ElseGroup, 9 AS ConditionTypeOrReference, 0 AS ConditionTarget, 91003 AS ConditionValue1, 0 AS ConditionValue2, 0 AS ConditionValue3, 0 AS NegativeCondition, 'PLR Hadoken: quest incomplete' AS Comment
- UNION ALL SELECT 15, 31010, 0, 0, 0, 48, 0, 91003, 0, 1, 1, 'PLR Hadoken: objective not credited'
- UNION ALL SELECT 15, 31011, 0, 0, 0, 9, 0, 91003, 0, 0, 0, 'PLR Hadoken: quest incomplete'
- UNION ALL SELECT 15, 31011, 0, 0, 0, 48, 0, 91003, 0, 1, 1, 'PLR Hadoken: objective not credited'
- UNION ALL SELECT 15, 31020, 0, 0, 0, 9, 0, 91003, 0, 0, 0, 'PLR Vark: quest incomplete'
- UNION ALL SELECT 15, 31020, 0, 0, 0, 48, 0, 91003, 1, 1, 1, 'PLR Vark: objective not credited'
- UNION ALL SELECT 15, 31021, 0, 0, 0, 9, 0, 91003, 0, 0, 0, 'PLR Vark: quest incomplete'
- UNION ALL SELECT 15, 31021, 0, 0, 0, 48, 0, 91003, 1, 1, 1, 'PLR Vark: objective not credited'
- UNION ALL SELECT 15, 31030, 0, 0, 0, 9, 0, 91003, 0, 0, 0, 'PLR Motega: quest incomplete'
- UNION ALL SELECT 15, 31030, 0, 0, 0, 48, 0, 91003, 2, 1, 1, 'PLR Motega: objective not credited'
- UNION ALL SELECT 15, 31031, 0, 0, 0, 9, 0, 91003, 0, 0, 0, 'PLR Motega: quest incomplete'
- UNION ALL SELECT 15, 31031, 0, 0, 0, 48, 0, 91003, 2, 1, 1, 'PLR Motega: objective not credited'
- UNION ALL SELECT 15, 31040, 0, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Hamuul: quest incomplete'
- UNION ALL SELECT 15, 31040, 0, 0, 0, 48, 0, 91007, 0, 1, 1, 'PLR Hamuul: objective not credited'
- UNION ALL SELECT 15, 31041, 0, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Hamuul: quest incomplete'
- UNION ALL SELECT 15, 31041, 0, 0, 0, 48, 0, 91007, 0, 1, 1, 'PLR Hamuul: objective not credited'
- UNION ALL SELECT 15, 31042, 0, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Hamuul: quest incomplete'
- UNION ALL SELECT 15, 31042, 0, 0, 0, 48, 0, 91007, 0, 1, 1, 'PLR Hamuul: objective not credited'
- UNION ALL SELECT 15, 31043, 0, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Hamuul: quest incomplete'
- UNION ALL SELECT 15, 31043, 0, 0, 0, 48, 0, 91007, 0, 1, 1, 'PLR Hamuul: objective not credited'
- UNION ALL SELECT 15, 31044, 0, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Hamuul: quest incomplete'
- UNION ALL SELECT 15, 31044, 0, 0, 0, 48, 0, 91007, 0, 1, 1, 'PLR Hamuul: objective not credited'
- UNION ALL SELECT 15, 31050, 0, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Cairne: quest incomplete'
- UNION ALL SELECT 15, 31050, 0, 0, 0, 48, 0, 91007, 1, 1, 1, 'PLR Cairne: objective not credited'
- UNION ALL SELECT 15, 31050, 0, 0, 0, 48, 0, 91007, 0, 1, 0, 'PLR Cairne: Hamuul credit first'
- UNION ALL SELECT 15, 31051, 0, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Cairne: quest incomplete'
- UNION ALL SELECT 15, 31051, 0, 0, 0, 48, 0, 91007, 1, 1, 1, 'PLR Cairne: objective not credited'
- UNION ALL SELECT 15, 31051, 0, 0, 0, 48, 0, 91007, 0, 1, 0, 'PLR Cairne: Hamuul credit first'
- UNION ALL SELECT 15, 31052, 0, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Cairne: quest incomplete'
- UNION ALL SELECT 15, 31052, 0, 0, 0, 48, 0, 91007, 1, 1, 1, 'PLR Cairne: objective not credited'
- UNION ALL SELECT 15, 31052, 0, 0, 0, 48, 0, 91007, 0, 1, 0, 'PLR Cairne: Hamuul credit first'
- UNION ALL SELECT 15, 31053, 0, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Cairne: quest incomplete'
- UNION ALL SELECT 15, 31053, 0, 0, 0, 48, 0, 91007, 1, 1, 1, 'PLR Cairne: objective not credited'
- UNION ALL SELECT 15, 31053, 0, 0, 0, 48, 0, 91007, 0, 1, 0, 'PLR Cairne: Hamuul credit first'
- UNION ALL SELECT 15, 31054, 0, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Cairne: quest incomplete'
- UNION ALL SELECT 15, 31054, 0, 0, 0, 48, 0, 91007, 1, 1, 1, 'PLR Cairne: objective not credited'
- UNION ALL SELECT 15, 31054, 0, 0, 0, 48, 0, 91007, 0, 1, 0, 'PLR Cairne: Hamuul credit first'
+ SELECT 15 AS SourceTypeOrReferenceId, 31010 AS SourceGroup, 90 AS SourceEntry, 0 AS SourceId, 0 AS ElseGroup, 9 AS ConditionTypeOrReference, 0 AS ConditionTarget, 91003 AS ConditionValue1, 0 AS ConditionValue2, 0 AS ConditionValue3, 0 AS NegativeCondition, 'PLR Hadoken: quest incomplete' AS Comment
+ UNION ALL SELECT 15, 31010, 90, 0, 0, 48, 0, 91003, 0, 1, 1, 'PLR Hadoken: objective not credited'
+ UNION ALL SELECT 15, 31011, 90, 0, 0, 9, 0, 91003, 0, 0, 0, 'PLR Hadoken: quest incomplete'
+ UNION ALL SELECT 15, 31011, 90, 0, 0, 48, 0, 91003, 0, 1, 1, 'PLR Hadoken: objective not credited'
+ UNION ALL SELECT 15, 31020, 90, 0, 0, 9, 0, 91003, 0, 0, 0, 'PLR Vark: quest incomplete'
+ UNION ALL SELECT 15, 31020, 90, 0, 0, 48, 0, 91003, 1, 1, 1, 'PLR Vark: objective not credited'
+ UNION ALL SELECT 15, 31021, 90, 0, 0, 9, 0, 91003, 0, 0, 0, 'PLR Vark: quest incomplete'
+ UNION ALL SELECT 15, 31021, 90, 0, 0, 48, 0, 91003, 1, 1, 1, 'PLR Vark: objective not credited'
+ UNION ALL SELECT 15, 31030, 90, 0, 0, 9, 0, 91003, 0, 0, 0, 'PLR Motega: quest incomplete'
+ UNION ALL SELECT 15, 31030, 90, 0, 0, 48, 0, 91003, 2, 1, 1, 'PLR Motega: objective not credited'
+ UNION ALL SELECT 15, 31031, 90, 0, 0, 9, 0, 91003, 0, 0, 0, 'PLR Motega: quest incomplete'
+ UNION ALL SELECT 15, 31031, 90, 0, 0, 48, 0, 91003, 2, 1, 1, 'PLR Motega: objective not credited'
+ UNION ALL SELECT 15, 31040, 90, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Hamuul: quest incomplete'
+ UNION ALL SELECT 15, 31040, 90, 0, 0, 48, 0, 91007, 0, 1, 1, 'PLR Hamuul: objective not credited'
+ UNION ALL SELECT 15, 31041, 90, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Hamuul: quest incomplete'
+ UNION ALL SELECT 15, 31041, 90, 0, 0, 48, 0, 91007, 0, 1, 1, 'PLR Hamuul: objective not credited'
+ UNION ALL SELECT 15, 31042, 90, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Hamuul: quest incomplete'
+ UNION ALL SELECT 15, 31042, 90, 0, 0, 48, 0, 91007, 0, 1, 1, 'PLR Hamuul: objective not credited'
+ UNION ALL SELECT 15, 31043, 90, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Hamuul: quest incomplete'
+ UNION ALL SELECT 15, 31043, 90, 0, 0, 48, 0, 91007, 0, 1, 1, 'PLR Hamuul: objective not credited'
+ UNION ALL SELECT 15, 31044, 90, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Hamuul: quest incomplete'
+ UNION ALL SELECT 15, 31044, 90, 0, 0, 48, 0, 91007, 0, 1, 1, 'PLR Hamuul: objective not credited'
+ UNION ALL SELECT 15, 31050, 90, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Cairne: quest incomplete'
+ UNION ALL SELECT 15, 31050, 90, 0, 0, 48, 0, 91007, 1, 1, 1, 'PLR Cairne: objective not credited'
+ UNION ALL SELECT 15, 31050, 90, 0, 0, 48, 0, 91007, 0, 1, 0, 'PLR Cairne: Hamuul credit first'
+ UNION ALL SELECT 15, 31051, 90, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Cairne: quest incomplete'
+ UNION ALL SELECT 15, 31051, 90, 0, 0, 48, 0, 91007, 1, 1, 1, 'PLR Cairne: objective not credited'
+ UNION ALL SELECT 15, 31051, 90, 0, 0, 48, 0, 91007, 0, 1, 0, 'PLR Cairne: Hamuul credit first'
+ UNION ALL SELECT 15, 31052, 90, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Cairne: quest incomplete'
+ UNION ALL SELECT 15, 31052, 90, 0, 0, 48, 0, 91007, 1, 1, 1, 'PLR Cairne: objective not credited'
+ UNION ALL SELECT 15, 31052, 90, 0, 0, 48, 0, 91007, 0, 1, 0, 'PLR Cairne: Hamuul credit first'
+ UNION ALL SELECT 15, 31053, 90, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Cairne: quest incomplete'
+ UNION ALL SELECT 15, 31053, 90, 0, 0, 48, 0, 91007, 1, 1, 1, 'PLR Cairne: objective not credited'
+ UNION ALL SELECT 15, 31053, 90, 0, 0, 48, 0, 91007, 0, 1, 0, 'PLR Cairne: Hamuul credit first'
+ UNION ALL SELECT 15, 31054, 90, 0, 0, 9, 0, 91007, 0, 0, 0, 'PLR Cairne: quest incomplete'
+ UNION ALL SELECT 15, 31054, 90, 0, 0, 48, 0, 91007, 1, 1, 1, 'PLR Cairne: objective not credited'
+ UNION ALL SELECT 15, 31054, 90, 0, 0, 48, 0, 91007, 0, 1, 0, 'PLR Cairne: Hamuul credit first'
 ) v WHERE @plr_gossip_ok=1;
 SELECT ROW_COUNT() AS conditions_expected_37;
 
 -- Final selection (menu, option) -> credit entry:
--- 31011,0 -> 91002; 31021,0 -> 91003; 31031,0 -> 91004
--- 31044,0 -> 91005; 31054,0 -> 91006 (Hamuul must be credited first).
+-- 31011,90 -> 91002; 31021,90 -> 91003; 31031,90 -> 91004
+-- 31044,90 -> 91005; 31054,90 -> 91006 (Hamuul must be credited first).
 -- Credit actions and base NPC entry options intentionally omitted.
 -- Validate expected NPC, stage and distance, quest state, prior credit, no duplicate credit.
 ROLLBACK;
