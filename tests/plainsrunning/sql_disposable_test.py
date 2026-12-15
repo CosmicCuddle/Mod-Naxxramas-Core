@@ -20,7 +20,7 @@ TABLES = ("item_template", "creature_loot_template", "creature_template",
           "trainer_spell", "creature_default_trainer", "spell_ranks",
           "playercreateinfo_spell_custom")
 CORE = "5780fa07cc1eb434f951a7056fbc1e006d9e92f0"
-BLOB = "7dbcef8379032e2b460c732caaf648df232c024d"
+BLOB = "7614a71ded0e4d215eb4516a9a51d25b5aa3bea3"
 FIXTURE = """
 INSERT INTO item_template (entry,name,displayid) VALUES
 (13464,'fixture 13464',24690),(45197,'fixture 45197',58200),
