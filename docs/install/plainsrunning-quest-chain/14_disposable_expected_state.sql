@@ -60,7 +60,7 @@ FROM (
 ) v ;
 
 INSERT INTO plr_exp_creature_template
-(entry,name,subname,gossip_menu_id,minlevel,maxlevel,faction,npcflag,rank,unit_class,unit_flags,type,
+(entry,name,subname,gossip_menu_id,minlevel,maxlevel,faction,npcflag,`rank`,unit_class,unit_flags,type,
  MovementType,BaseAttackTime,RangeAttackTime,ExperienceModifier)
 SELECT 91000,'Elder Stonehoof','Keeper of the Plains',31000,60,60,faction,3,0,1,770,7,0,2000,2000,0
 FROM creature_template WHERE entry=2984;
