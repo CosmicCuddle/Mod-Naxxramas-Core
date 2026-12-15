@@ -1,0 +1,38 @@
+name: PLR dialogue gate focused tests
+on:
+  push:
+    branches: [development/plr-dialogue-unlock]
+    paths:
+      - '.github/workflows/plr-dialogue-gate-test.yml'
+      - 'tests/plainsrunning/*dialogue*'
+      - 'docs/install/plainsrunning-quest-chain/31_regional_dialogue_gate_candidate.sql'
+      - 'src/Racials/Tauren/PlainsrunningElderGossip.cpp'
+permissions:
+  contents: read
+jobs:
+  sql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql: ["8.0.46", "8.4"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: module
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/azerothcore-wotlk
+          ref: fb0613c2ffb00e305891669c55edfbff3800387b
+          path: core
+          persist-credentials: false
+      - name: Standalone dialogue receipt model (not native worldserver)
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Icore/src/server/game/Entities/Player module/tests/plainsrunning/test_dialogue_gate.cpp -o /tmp/plr-dialogue-test
+          /tmp/plr-dialogue-test
+      - name: Synthetic database only
+        env:
+          PLR_TEST_MYSQL_TAG: ${{ matrix.mysql }}
+        run: python3 module/tests/plainsrunning/sql_dialogue_gate_test.py module core
