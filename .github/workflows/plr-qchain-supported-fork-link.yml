@@ -1,0 +1,136 @@
+name: PLR QChain and EP supported-fork Worldserver compatibility
+on:
+  push:
+    branches: [development/plr-quest-chain-sql]
+    paths:
+      - '.github/workflows/plr-qchain-supported-fork-link.yml'
+  pull_request:
+    types: [opened, reopened, synchronize]
+    branches: [main]
+    paths:
+      - 'src/Systems/EasternPlaguelandsTowerLock.cpp'
+      - 'src/NaxxramasCore_loader.cpp'
+      - 'src/Racials/Tauren/Plainsrunning*'
+      - 'tests/test_ep_tower_module_only.py'
+      - '.github/workflows/plr-qchain-supported-fork-link.yml'
+permissions:
+  contents: read
+concurrency:
+  group: plr-qchain-supported-fork-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+jobs:
+  supported-link:
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'development/plr-quest-chain-sql' || github.event.pull_request.head.ref == 'feature/plainsrunning-quest-chain'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      MODULE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - name: Checkout pinned CosmicCuddle Core
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/azerothcore-wotlk
+          ref: 125293e7019fc49f8019b4f72dc75961650d1732
+          path: acore
+          persist-credentials: false
+      - name: Checkout pinned Playerbots
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/mod-playerbots
+          ref: e88169d4647570489330a8d5e376ca94ce5e30ad
+          path: acore/modules/mod-playerbots
+          persist-credentials: false
+      - name: Checkout pinned Individual Progression
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/mod-individual-progression
+          ref: b7d1eaf2260b05266b29f7c30e2c5f87e87821d0
+          path: acore/modules/mod-individual-progression
+          persist-credentials: false
+      - name: Checkout pinned Character Services
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/mod-character-services
+          ref: f43bc2c98aa7a291b673158fd578be304607b5e1
+          path: acore/modules/mod-character-services
+          persist-credentials: false
+      - name: Checkout exact quest-chain PR head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: acore/modules/mod-naxxramas-core
+          persist-credentials: false
+      - name: Verify pins and preserved racial policy
+        run: |
+          set -euo pipefail
+          test "$(git -C acore rev-parse HEAD)" = 125293e7019fc49f8019b4f72dc75961650d1732
+          test "$(git -C acore/modules/mod-playerbots rev-parse HEAD)" = e88169d4647570489330a8d5e376ca94ce5e30ad
+          test "$(git -C acore/modules/mod-individual-progression rev-parse HEAD)" = b7d1eaf2260b05266b29f7c30e2c5f87e87821d0
+          test "$(git -C acore/modules/mod-character-services rev-parse HEAD)" = f43bc2c98aa7a291b673158fd578be304607b5e1
+          test "$(git -C acore/modules/mod-naxxramas-core rev-parse HEAD)" = "$MODULE_SHA"
+          if grep -F 'NaxxramasCore.Plainsrunning.Enabled' acore/modules/mod-naxxramas-core/conf/mod_naxxramas_core.conf.dist acore/modules/mod-naxxramas-core/src/Racials/Tauren/Plainsrunning.cpp; then
+            echo 'Obsolete Plainsrunning activation switch found'
+            exit 1
+          fi
+          for f in acore/modules/mod-naxxramas-core/docs/install/plainsrunning/*.sql acore/modules/mod-naxxramas-core/docs/install/plainsrunning-quest-chain/*preview.sql; do
+            grep -Fx 'ROLLBACK;' "$f"
+          done
+      - name: Install compiler dependencies on disposable runner
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git cmake ninja-build g++ make pkg-config file libmysqlclient-dev libssl-dev libbz2-dev libreadline-dev libncurses-dev libboost-all-dev
+      - name: Run standalone Plainsrunning regression tests
+        run: bash acore/modules/mod-naxxramas-core/tests/plainsrunning/run.sh
+      - name: Run EP regression tests and preserve manual-only SQL contract
+        run: |
+          set -euo pipefail
+          module=acore/modules/mod-naxxramas-core
+          test -f "$module/docs/install/2026_10_13_00_ep_tower_lock_module_bind.sql"
+          test ! -e "$module/data/sql/db-world/2026_10_13_00_ep_tower_lock_module_bind.sql"
+          python3 -m unittest discover -s "$module/tests" -p 'test_ep_tower_module_only.py' -v
+      - name: Configure native Worldserver
+        run: |
+          cmake -S acore -B acore-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DMODULES=static -DSCRIPTS=static -DAPPS_BUILD=world-only -DTOOLS_BUILD=none \
+            -DUSE_COREPCH=ON -DUSE_SCRIPTPCH=ON
+      - name: Require Plainsrunning and quest-chain translation units
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          commands = json.loads(Path("acore-build/compile_commands.json").read_text())
+          for suffix in (
+              "/src/Racials/Tauren/Plainsrunning.cpp",
+              "/src/Racials/Tauren/PlainsrunningCeremony.cpp",
+              "/src/Racials/Tauren/PlainsrunningElderGossip.cpp",
+              "/src/Ai/Base/Actions/TrainerAction.cpp",
+              "/src/Bot/Factory/PlayerbotFactory.cpp",
+          ):
+              matches = [c for c in commands if c["file"].endswith(suffix)]
+              assert len(matches) == 1, (suffix, matches)
+              print("PASS:", suffix)
+          PY
+      - name: Compile and link Worldserver without starting it
+        run: cmake --build acore-build --target worldserver --parallel 2
+      - name: Verify linked implementation and record binary hash
+        run: |
+          set -euo pipefail
+          binary="$(find acore-build -type f -name worldserver -print -quit)"
+          test -n "$binary"
+          test -s "$binary"
+          test -x "$binary"
+          nm -C --defined-only "$binary" > "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'AddTaurenPlainsrunningScripts()' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'AddTaurenPlainsrunningCeremonyScripts()' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'AddTaurenPlainsrunningElderGossipScripts()' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'ScriptMgr::OnPlayerGetTrainerSpellState(' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'ScriptMgr::OnPlayerModifyPositiveRunRate(' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'ScriptMgr::OnPlayerModifyTrainerOffer(' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'ScriptMgr::OnPlayerCanResetLearnedSpell(' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -aFq "outdoorpvp_naxxramas_ep_lock" "$binary"
+          sha256sum "$binary"
+          echo 'Pinned repository snapshot only; no installed-stack or gameplay proof.'
+      - name: Safety boundary
+        if: always()
+        run: echo 'No Worldserver startup, database execution, deployment or stable merge.'

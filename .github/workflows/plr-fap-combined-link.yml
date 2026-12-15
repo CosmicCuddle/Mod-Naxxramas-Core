@@ -1,0 +1,152 @@
+name: PLR QChain and FAP combined isolated Worldserver link
+on:
+  push:
+    branches: [development/plr-fap-integration]
+    paths:
+      - '.github/workflows/plr-fap-combined-link.yml'
+permissions:
+  contents: read
+concurrency:
+  group: plr-fap-combined-isolated-link
+  cancel-in-progress: false
+jobs:
+  combined-link:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      MODULE_SHA: ${{ github.sha }}
+    steps:
+      - name: Checkout pinned CosmicCuddle Core
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/azerothcore-wotlk
+          ref: acda9eeac8b043ef9f0188efa35fbd9c3493c054
+          path: acore
+          persist-credentials: false
+      - name: Checkout pinned Playerbots
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/mod-playerbots
+          ref: a4e7bd3f43c891ba765bc57ca4cb8513f2d70093
+          path: acore/modules/mod-playerbots
+          persist-credentials: false
+      - name: Checkout pinned Individual Progression
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/mod-individual-progression
+          ref: b7d1eaf2260b05266b29f7c30e2c5f87e87821d0
+          path: acore/modules/mod-individual-progression
+          persist-credentials: false
+      - name: Checkout pinned Character Services
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/mod-character-services
+          ref: f43bc2c98aa7a291b673158fd578be304607b5e1
+          path: acore/modules/mod-character-services
+          persist-credentials: false
+      - name: Checkout exact combined integration head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: acore/modules/mod-naxxramas-core
+          persist-credentials: false
+      - name: Verify pins and preserved racial policy
+        run: |
+          set -euo pipefail
+          test "$(git -C acore rev-parse HEAD)" = acda9eeac8b043ef9f0188efa35fbd9c3493c054
+          test "$(git -C acore/modules/mod-playerbots rev-parse HEAD)" = a4e7bd3f43c891ba765bc57ca4cb8513f2d70093
+          test "$(git -C acore/modules/mod-individual-progression rev-parse HEAD)" = b7d1eaf2260b05266b29f7c30e2c5f87e87821d0
+          test "$(git -C acore/modules/mod-character-services rev-parse HEAD)" = f43bc2c98aa7a291b673158fd578be304607b5e1
+          test "$(git -C acore/modules/mod-naxxramas-core rev-parse HEAD)" = "$MODULE_SHA"
+          if grep -F 'NaxxramasCore.Plainsrunning.Enabled' acore/modules/mod-naxxramas-core/conf/mod_naxxramas_core.conf.dist acore/modules/mod-naxxramas-core/src/Racials/Tauren/Plainsrunning.cpp; then
+            echo 'Obsolete Plainsrunning activation switch found'
+            exit 1
+          fi
+          for f in acore/modules/mod-naxxramas-core/docs/install/plainsrunning/*.sql acore/modules/mod-naxxramas-core/docs/install/plainsrunning-quest-chain/*preview.sql; do
+            grep -Fx 'ROLLBACK;' "$f"
+          done
+      - name: Install compiler dependencies on disposable runner
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git cmake ninja-build g++ make pkg-config file libmysqlclient-dev libssl-dev libbz2-dev libreadline-dev libncurses-dev libboost-all-dev
+      - name: Run standalone Plainsrunning regression tests
+        run: bash acore/modules/mod-naxxramas-core/tests/plainsrunning/run.sh
+      - name: Run EP regression tests and preserve manual-only SQL contract
+        run: |
+          set -euo pipefail
+          module=acore/modules/mod-naxxramas-core
+          test -f "$module/docs/install/2026_10_13_00_ep_tower_lock_module_bind.sql"
+          test ! -e "$module/data/sql/db-world/2026_10_13_00_ep_tower_lock_module_bind.sql"
+          python3 -m unittest discover -s "$module/tests" -p 'test_ep_tower_module_only.py' -v
+      - name: Verify both registrations and run FAP regressions
+        run: |
+          set -euo pipefail
+          module=acore/modules/mod-naxxramas-core
+          bots=acore/modules/mod-playerbots
+          grep -Fx 'NaxxramasCore.FeralWeaponScaling.LevelCurve.Enabled = 0' "$module/conf/mod_naxxramas_core.conf.dist"
+          for name in Vanilla TBC WotLK; do
+            grep -Fx "NaxxramasCore.FeralWeaponScaling.$name = 0.5" "$module/conf/mod_naxxramas_core.conf.dist"
+          done
+          for name in AddTaurenPlainsrunningScripts AddTaurenPlainsrunningCeremonyScripts AddTaurenPlainsrunningElderGossipScripts AddFeralWeaponScalingScripts; do
+            test "$(grep -Fxc "void $name();" "$module/src/NaxxramasCore_loader.cpp")" = 1
+            test "$(grep -Fxc "    $name();" "$module/src/NaxxramasCore_loader.cpp")" = 1
+          done
+          test ! -e "$module/data/sql/db-world/2026_12_15_00_plr_quest_chain.sql"
+          for opt in 0 2; do
+            for test in FeralWeaponScalingPolicyTest FeralWeaponScalingRefreshPolicyTest; do
+              g++ -std=c++17 -O"$opt" -Wall -Wextra -Werror "$module/tests/$test.cpp" -o "$RUNNER_TEMP/$test"
+              "$RUNNER_TEMP/$test"
+            done
+            python3 "$bots/tests/run_fap_candidate_scoring.py" --core acore --module "$module" --playerbots "$bots" --opt "$opt"
+          done
+      - name: Configure native Worldserver
+        run: |
+          cmake -S acore -B acore-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DMODULES=static -DSCRIPTS=static -DAPPS_BUILD=world-only -DTOOLS_BUILD=none \
+            -DUSE_COREPCH=ON -DUSE_SCRIPTPCH=ON
+      - name: Require Plainsrunning and quest-chain translation units
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          commands = json.loads(Path("acore-build/compile_commands.json").read_text())
+          for suffix in (
+              "/src/Racials/Tauren/Plainsrunning.cpp",
+              "/src/Racials/Tauren/PlainsrunningCeremony.cpp",
+              "/src/Racials/Tauren/PlainsrunningElderGossip.cpp",
+              "/src/Ai/Base/Actions/TrainerAction.cpp",
+              "/src/Bot/Factory/PlayerbotFactory.cpp",
+              "/src/Systems/FeralWeaponScaling.cpp",
+              "/src/Mgr/Item/StatsWeightCalculator.cpp",
+          ):
+              matches = [c for c in commands if c["file"].endswith(suffix)]
+              assert len(matches) == 1, (suffix, matches)
+              print("PASS:", suffix)
+          PY
+      - name: Compile and link Worldserver without starting it
+        run: cmake --build acore-build --target worldserver --parallel 2
+      - name: Verify linked implementation and record binary hash
+        run: |
+          set -euo pipefail
+          binary="$(find acore-build -type f -name worldserver -print -quit)"
+          test -n "$binary"
+          test -s "$binary"
+          test -x "$binary"
+          nm -C --defined-only "$binary" > "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'AddTaurenPlainsrunningScripts()' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'AddTaurenPlainsrunningCeremonyScripts()' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'AddTaurenPlainsrunningElderGossipScripts()' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'ScriptMgr::OnPlayerGetTrainerSpellState(' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'ScriptMgr::OnPlayerModifyPositiveRunRate(' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'ScriptMgr::OnPlayerModifyTrainerOffer(' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'ScriptMgr::OnPlayerCanResetLearnedSpell(' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -aFq "outdoorpvp_naxxramas_ep_lock" "$binary"
+          grep -F 'AddFeralWeaponScalingScripts()' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'ScriptMgr::OnPlayerCalculateAdditionalFeralWeaponAP(' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          grep -F 'Player::CalculateAdditionalFeralWeaponAPForItem(' "$RUNNER_TEMP/plainsrunning-symbols.txt"
+          sha256sum "$binary"
+          echo 'Pinned repository snapshot only; no installed-stack or gameplay proof.'
+      - name: Safety boundary
+        if: always()
+        run: echo 'No Worldserver startup, database execution, deployment or stable merge.'

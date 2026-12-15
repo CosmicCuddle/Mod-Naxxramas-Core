@@ -1,0 +1,43 @@
+name: PLR quest chain disposable synthetic MySQL tests
+on:
+  push:
+    branches: [development/plr-quest-chain-sql]
+    paths:
+      - '.github/workflows/plr-qchain-disposable-sql.yml'
+      - 'tests/plainsrunning/sql_disposable_test.py'
+permissions:
+  contents: read
+concurrency:
+  group: plr-qchain-disposable-sql
+  cancel-in-progress: false
+jobs:
+  synthetic-db:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql-tag: ['8.0.46', '8.4']
+    env:
+      PLR_TEST_MYSQL_TAG: ${{ matrix.mysql-tag }}
+    steps:
+      - name: Checkout isolated SQL development branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: module
+      - name: Checkout exact Core schema definitions
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/azerothcore-wotlk
+          ref: 5780fa07cc1eb434f951a7056fbc1e006d9e92f0
+          path: acore
+          persist-credentials: false
+          sparse-checkout: data/sql/base/db_world
+      - name: Verify Python syntax and run isolated MySQL cases
+        run: |
+          python3 -m py_compile module/tests/plainsrunning/sql_disposable_test.py
+          python3 module/tests/plainsrunning/sql_disposable_test.py module acore
+      - name: Safety boundary
+        if: always()
+        run: echo 'Synthetic fixture only. No private data, production connection, Worldserver startup, stable merge or deployment.'

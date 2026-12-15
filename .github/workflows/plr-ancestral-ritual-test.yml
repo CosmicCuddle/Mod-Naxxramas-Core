@@ -1,0 +1,28 @@
+name: PLR ancestral ritual focused tests
+on:
+  push:
+    branches: [development/plr-ancestral-ritual, development/plr-ritual-presentation]
+    paths:
+      - src/Racials/Tauren/PlainsrunningAncestralRitual.h
+      - src/Racials/Tauren/PlainsrunningCeremony.cpp
+      - tests/plainsrunning/test_ancestral_ritual.cpp
+      - .github/workflows/plr-ancestral-ritual-test.yml
+permissions:
+  contents: read
+jobs:
+  ritual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        optimization: [0, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and exercise pure ritual model
+        run: |
+          g++ -std=c++17 -O${{ matrix.optimization }} -Wall -Wextra -Werror tests/plainsrunning/test_ancestral_ritual.cpp -o "$RUNNER_TEMP/ritual"
+          "$RUNNER_TEMP/ritual"
+      - name: Preserve previous ceremony tests
+        run: |
+          g++ -std=c++17 -O${{ matrix.optimization }} -Wall -Wextra -Werror -Isrc/Racials/Tauren tests/plainsrunning/test_ceremony.cpp -o "$RUNNER_TEMP/old-ritual"
+          "$RUNNER_TEMP/old-ritual"

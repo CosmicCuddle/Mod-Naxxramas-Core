@@ -26,6 +26,8 @@ void AddTrollBerserkingScripts();
 void AddBloodElfArcaneTorrentScripts();
 void AddTouchOfTheGraveScripts();
 void AddTaurenPlainsrunningScripts();
+void AddTaurenPlainsrunningCeremonyScripts();
+void AddTaurenPlainsrunningElderGossipScripts();
 
 // Events
 void AddBrewfestDarkIronAttackScripts();
@@ -50,6 +52,7 @@ void AddBattlemasterQueueProgressionScripts();
 void AddNaxxramasEasternPlaguelandsTowerLockScripts();
 void AddQuestLootProtectionScripts();
 void AddBotGolemaggActionAuditScripts();
+void AddFeralWeaponScalingScripts();
 
 void Addmod_naxxramas_coreScripts()
 {
@@ -74,6 +77,8 @@ void Addmod_naxxramas_coreScripts()
     AddBloodElfArcaneTorrentScripts();
     AddTouchOfTheGraveScripts();
     AddTaurenPlainsrunningScripts();
+    AddTaurenPlainsrunningCeremonyScripts();
+    AddTaurenPlainsrunningElderGossipScripts();
 
     // Events
     AddBrewfestDarkIronAttackScripts();
@@ -98,4 +103,5 @@ void Addmod_naxxramas_coreScripts()
     AddNaxxramasEasternPlaguelandsTowerLockScripts();
     AddQuestLootProtectionScripts();
     AddBotGolemaggActionAuditScripts();
+    AddFeralWeaponScalingScripts();
 }
