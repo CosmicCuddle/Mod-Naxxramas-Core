@@ -90,8 +90,10 @@ def main():
     fixture = "\n".join(ddl) + "\n" + FIXTURE
     # Docker returns a new container ID. No host ports, no volume mounts,
     # no external DB host, no user secrets. Only synthetic data enters it.
+    image_tag = os.environ.get("PLR_TEST_MYSQL_TAG", "8.4")
+    assert image_tag in ("8.4", "8.0.46"), image_tag
     cid = invoke(["docker", "run", "-d", "--network", "none",
-                  "-e", "MYSQL_ALLOW_EMPTY_PASSWORD=yes", "mysql:8.4"]).stdout.strip()
+                  "-e", "MYSQL_ALLOW_EMPTY_PASSWORD=yes", "mysql:" + image_tag]).stdout.strip()
     assert re.fullmatch(r"[0-9a-f]{64}", cid)
     # The production-style schema name below exists ONLY in this fresh container.
     assert invoke(["docker", "inspect", "--format", "{{.HostConfig.NetworkMode}}", cid]).stdout.strip() == "none"
@@ -147,6 +149,9 @@ def main():
         else:
             raise RuntimeError("Disposable MySQL failed to start")
         print(mysql(sql="SELECT VERSION(), @@sql_mode, @@completion_type;").stdout, flush=True)
+        if image_tag == "8.0.46":
+            actual_version = mysql(sql="SELECT VERSION();").stdout.splitlines()[-1]
+            assert actual_version.split("-")[0] == "8.0.46", actual_version
         db = make("plr_rite_test_baseline")
         before = snapshot(db)
         p = result(db, preview)
