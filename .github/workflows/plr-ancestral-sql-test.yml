@@ -1,0 +1,33 @@
+name: PLR ancestral ritual disposable SQL tests
+on:
+  push:
+    branches: [development/plr-ancestral-ritual]
+    paths:
+      - docs/install/plainsrunning-quest-chain/27_ancestral_ritual_forward_candidate.sql
+      - tests/plainsrunning/sql_ancestral_ritual_test.py
+      - .github/workflows/plr-ancestral-sql-test.yml
+permissions:
+  contents: read
+jobs:
+  sql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql: ["8.0.46", "8.4"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: module
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/azerothcore-wotlk
+          ref: acda9eeac8b043ef9f0188efa35fbd9c3493c054
+          path: core
+          persist-credentials: false
+      - name: Test synthetic database only
+        env:
+          PLR_TEST_MYSQL_TAG: ${{ matrix.mysql }}
+        run: python3 module/tests/plainsrunning/sql_ancestral_ritual_test.py module core
