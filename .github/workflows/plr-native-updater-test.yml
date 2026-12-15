@@ -38,6 +38,17 @@ jobs:
           test "$(git -C acore rev-parse HEAD)" = 125293e7019fc49f8019b4f72dc75961650d1732
           test -f acore/src/tools/dbimport/Main.cpp
           cp module/tests/plainsrunning/plr_updater_probe.cpp acore/src/tools/dbimport/Main.cpp
+          # The production dbimport links gameplay libraries; this probe only calls database.
+          # APPS_BUILD=none does not create those targets. Adjust the runner copy only.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("acore/src/tools/CMakeLists.txt")
+          old = "      PRIVATE\n        modules\n        scripts\n        acore-core-interface)"
+          new = "      PRIVATE\n        acore-core-interface)"
+          source = path.read_text()
+          assert source.count(old) == 1
+          path.write_text(source.replace(old, new, 1))
+          PY
           git -C acore diff --stat
           python3 -m py_compile module/tests/plainsrunning/plr_native_updater_test.py
       - name: Configure native updater-only build
