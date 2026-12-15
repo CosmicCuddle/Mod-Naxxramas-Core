@@ -1,6 +1,10 @@
-// The Rite of the Eternal Plains — CosmicCuddle.
+// The Path of Shu'halo — CosmicCuddle.
 // One ceremony per Elder spawn; no global or cross-map lock.
 #include "PlainsrunningCeremony.h"
+#include "PlainsrunningAncestralRitual.h"
+#include "TemporarySummon.h"
+#include "SpellInfo.h"
+#include <array>
 #include "AllCreatureScript.h"
 #include "Creature.h"
 #include "GossipDef.h"
@@ -20,10 +24,20 @@ constexpr float CeremonyRadius = 15.0f;
 constexpr char StateKey[] = "NaxxramasCore.Plainsrunning.Ceremony";
 constexpr char ParticipantKey[] = "NaxxramasCore.Plainsrunning.CeremonyParticipant";
 
+namespace Ritual = Plainsrunning::AncestralRitual;
+constexpr std::array<uint32, 3> SpiritEntries{91007, 91008, 91009};
+constexpr std::array<float, 3> SpiritAngles{-1.15f, 0.0f, 1.15f};
+// Candidate single-target blessings; verify current DBC and owner balance before release.
+constexpr std::array<uint32, 3> Blessings{8907, 8914, 2791};
+constexpr uint32 GhostVisual = 22650;
+constexpr uint32 SpiritLifetime = 180000;
+
 struct CeremonyState : DataMap::Base
 {
     ObjectGuid participant;
-    Plainsrunning::Ceremony timeline;
+    Ritual::Timeline timeline;
+    std::array<ObjectGuid, 3> spirits{};
+    Ritual::Calling calling = Ritual::Calling::Warrior;
     uint8 originalStand = UNIT_STAND_STATE_STAND;
 };
 
@@ -32,9 +46,23 @@ struct ParticipantState : DataMap::Base
     ObjectGuid elder;
 };
 
+bool GetCalling(Player const* player, Ritual::Calling& calling)
+{
+    if (!player)
+        return false;
+    switch (player->getClass())
+    {
+        case CLASS_WARRIOR: calling = Ritual::Calling::Warrior; return true;
+        case CLASS_HUNTER: calling = Ritual::Calling::Hunter; return true;
+        case CLASS_SHAMAN: calling = Ritual::Calling::Shaman; return true;
+        case CLASS_DRUID: calling = Ritual::Calling::Druid; return true;
+        default: return false;
+    }
+}
+
 bool Eligible(Player* player, Creature const* elder)
 {
-    return player && player->IsInWorld() && player->IsAlive() && !player->IsBeingTeleported() &&
+    return player && player->IsInWorld() && player->IsAlive() && !player->IsInCombat() && !player->IsBeingTeleported() &&
         player->getRace(true) == RACE_TAUREN && player->GetLevel() >= 39 &&
         elder && elder->GetEntry() == Elder && elder->IsInWorld() && elder->IsAlive() &&
         !elder->IsInCombat() &&
@@ -44,31 +72,120 @@ bool Eligible(Player* player, Creature const* elder)
         player->GetReqKillOrCastCurrentCount(Plainsrunning::CeremonyQuest, Plainsrunning::CeremonyCredit) == 0;
 }
 
-void Emit(Player* player, Creature* elder, std::size_t stage)
+TempSummon* OwnedSpirit(Creature* elder, CeremonyState const& state, std::size_t i)
 {
+    if (state.spirits[i].IsEmpty())
+        return nullptr;
+    auto* map = elder->FindMap();
+    Creature* creature = map ? map->GetCreature(state.spirits[i]) : nullptr;
+    auto* spirit = creature ? creature->ToTempSummon() : nullptr;
+    return spirit && spirit->GetSummonerGUID() == elder->GetGUID() &&
+        spirit->GetEntry() == SpiritEntries[i] ? spirit : nullptr;
+}
+
+void DespawnSpirits(Creature* elder, CeremonyState& state)
+{
+    for (std::size_t i = 0; i < state.spirits.size(); ++i)
+    {
+        if (auto* spirit = OwnedSpirit(elder, state, i))
+            spirit->UnSummon();
+        state.spirits[i] = ObjectGuid::Empty;
+    }
+}
+
+bool SummonSpirits(Player* player, Creature* elder, CeremonyState& state)
+{
+    // Ground-adjusted positions relative to the existing Elder's home facing.
+    // Exact placement and visibility around the tribal fire need gameplay review.
+    for (std::size_t i = 0; i < SpiritEntries.size(); ++i)
+    {
+        Position pos = elder->GetNearPosition(4.0f, SpiritAngles[i]);
+        auto* spirit = elder->SummonCreature(SpiritEntries[i], pos,
+            TEMPSUMMON_TIMED_DESPAWN, SpiritLifetime);
+        if (!spirit)
+            return false;
+        state.spirits[i] = spirit->GetGUID();
+        spirit->SetReactState(REACT_PASSIVE);
+        spirit->SetImmuneToAll(true);
+        spirit->SetFacingToObject(player);
+        if (!spirit->AddAura(GhostVisual, spirit))
+            return false;
+    }
+    return true;
+}
+
+bool SpiritReady(Creature* elder, CeremonyState const& state, std::size_t i)
+{
+    auto* spirit = OwnedSpirit(elder, state, i);
+    return spirit && spirit->IsInWorld() && spirit->IsAlive() && spirit->HasAura(GhostVisual);
+}
+
+bool ExistingBlessing(Player* player, std::size_t i)
+{
+    // Conservative candidate: never overwrite any existing rank of the same buff.
+    if (player->GetAuraOfRankedSpell(Blessings[i]))
+        return true;
+    if (i == 0)
+        return player->GetAuraOfRankedSpell(21849) != nullptr;
+    if (i == 2)
+        return player->GetAuraOfRankedSpell(21562) != nullptr;
+    return false;
+}
+
+bool Emit(Player* player, Creature* elder, CeremonyState& state, Ritual::Stage stage)
+{
+    using Stage = Ritual::Stage;
+    auto speech = Ritual::Speech(stage, state.calling, player->GetName());
+    if (stage >= Stage::Tahok && stage <= Stage::BlessingMahala)
+    {
+        for (std::size_t i = 0; i < state.spirits.size(); ++i)
+            if (!SpiritReady(elder, state, i))
+                return false;
+        bool blessing = stage >= Stage::BlessingTahok;
+        auto index = static_cast<std::size_t>(stage) -
+            static_cast<std::size_t>(blessing ? Stage::BlessingTahok : Stage::Tahok);
+        auto* spirit = OwnedSpirit(elder, state, index);
+        spirit->SetFacingToObject(player);
+        spirit->Say(speech, LANG_UNIVERSAL, player);
+        if (blessing)
+        {
+            spirit->HandleEmoteCommand(EMOTE_ONESHOT_SPELL_CAST);
+            if (!ExistingBlessing(player, index) &&
+                spirit->CastSpell(player, Blessings[index], true) != SPELL_CAST_OK)
+                return false;
+        }
+        return true;
+    }
+
     switch (stage)
     {
-        case 0:
-            // The manually placed spawn's home orientation should face the tribal fire.
+        case Stage::Preparation:
             elder->SetFacingTo(elder->GetHomePosition().GetOrientation());
             elder->SetStandState(UNIT_STAND_STATE_KNEEL);
-            elder->Say("Come, " + player->GetName() + ". Let us honour our ancestors.", LANG_UNIVERSAL, player);
             break;
-        case 1:
+        case Stage::FromEarth:
             elder->SetStandState(UNIT_STAND_STATE_STAND);
             elder->HandleEmoteCommand(EMOTE_ONESHOT_BOW);
             break;
-        case 2:
+        case Stage::Beseech:
             elder->HandleEmoteCommand(EMOTE_ONESHOT_SPELL_CAST);
-            elder->Say("Earth Mother, guide us. Ancestors, lend us your wisdom.", LANG_UNIVERSAL, player);
             break;
-        case 3:
+        case Stage::Farewell:
+            for (std::size_t i = 0; i < state.spirits.size(); ++i)
+                if (!SpiritReady(elder, state, i))
+                    return false;
+            elder->HandleEmoteCommand(EMOTE_ONESHOT_BOW);
+            break;
+        case Stage::Conclusion:
+            DespawnSpirits(elder, state);
             elder->SetFacingToObject(player);
-            elder->Say("May their wisdom guide you on the path ahead.", LANG_UNIVERSAL, player);
             break;
         default:
             break;
     }
+    if (!speech.empty())
+        elder->Say(speech, LANG_UNIVERSAL, player);
+    return stage != Stage::Beseech || SummonSpirits(player, elder, state);
 }
 
 void Reset(Creature* elder, Player* player)
@@ -82,6 +199,7 @@ void Reset(Creature* elder, Player* player)
         if (participant && participant->elder == elder->GetGUID())
             player->CustomData.Erase(ParticipantKey);
     }
+    DespawnSpirits(elder, *state);
     if (elder->IsAlive())
     {
         elder->SetStandState(state->originalStand);
@@ -96,14 +214,9 @@ void Clear(Player* player)
     auto* participant = player->CustomData.Get<ParticipantState>(ParticipantKey);
     if (!participant)
         return;
-    ObjectGuid const guid = participant->elder;
+    // Player lifecycle hooks only clear the local token. The owning Elder's
+    // map update observes invalid eligibility and cleans up its own summons.
     player->CustomData.Erase(ParticipantKey);
-    auto* map = player->FindMap();
-    Creature* elder = map ? map->GetCreature(guid) : nullptr;
-    if (elder)
-        if (auto* state = elder->CustomData.Get<CeremonyState>(StateKey);
-            state && state->participant == player->GetGUID())
-            Reset(elder, player);
 }
 
 class RiteCeremonyGossip final : public AllCreatureScript
@@ -119,7 +232,8 @@ public:
         if (menu.GetMenuId() != ElderMenu || menu.GetSenderGUID() != elder->GetGUID() ||
             !menu.GetItem(CeremonyOption))
             return false;
-        if (!Eligible(player, elder))
+        Ritual::Calling calling;
+        if (!Eligible(player, elder) || !GetCalling(player, calling))
         {
             CloseGossipMenuFor(player);
             return true;
@@ -134,9 +248,11 @@ public:
         Clear(player);
         auto* state = elder->CustomData.GetDefault<CeremonyState>(StateKey);
         state->participant = player->GetGUID();
+        state->calling = calling;
         state->originalStand = elder->getStandState();
         player->CustomData.GetDefault<ParticipantState>(ParticipantKey)->elder = elder->GetGUID();
-        state->timeline.Start(true, [&](std::size_t stage) { Emit(player, elder, stage); });
+        if (!state->timeline.Start(true, [&](Ritual::Stage stage) { return Emit(player, elder, *state, stage); }))
+            Reset(elder, player);
         CloseGossipMenuFor(player);
         return true;
     }
@@ -152,7 +268,7 @@ public:
         auto* participant = player ? player->CustomData.Get<ParticipantState>(ParticipantKey) : nullptr;
         bool const eligible = participant && participant->elder == elder->GetGUID() && Eligible(player, elder);
         bool const finished = state->timeline.Advance(diff, eligible,
-            [&](std::size_t stage) { Emit(player, elder, stage); });
+            [&](Ritual::Stage stage) { return Emit(player, elder, *state, stage); });
         if (!state->timeline.Active())
             Reset(elder, player);
         if (finished && Eligible(player, elder))
