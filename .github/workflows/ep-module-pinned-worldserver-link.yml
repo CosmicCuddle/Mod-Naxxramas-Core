@@ -24,6 +24,9 @@ permissions:
 
 jobs:
   build-linked-worldserver:
+    # Historical external dependency contract; not the supported fork release gate.
+    # Retain the original checkout pins and test body for the original EP branch.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feature/ep-tower-lock-module-only' && github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/ep-tower-lock-module-only'
     runs-on: ubuntu-24.04
     timeout-minutes: 105
     steps:

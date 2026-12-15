@@ -7,6 +7,7 @@
 #include "Map.h"
 #include "Log.h"
 #include "NPCPackets.h"
+#include "Trainer.h"
 #include <string>
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -119,7 +120,7 @@ public:
         PLAYERHOOK_ON_MAP_CHANGED, PLAYERHOOK_ON_BEFORE_LOGOUT,
         PLAYERHOOK_ON_BEFORE_TELEPORT, PLAYERHOOK_ON_MODIFY_TRAINER_OFFER,
         PLAYERHOOK_ON_MODIFY_POSITIVE_RUN_RATE, PLAYERHOOK_CAN_RESET_LEARNED_SPELL,
-        PLAYERHOOK_ON_BEFORE_RECEIVE_SPELL_LIST_FROM_TRAINER }) { }
+        PLAYERHOOK_ON_BEFORE_RECEIVE_SPELL_LIST_FROM_TRAINER, PLAYERHOOK_ON_GET_TRAINER_SPELL_STATE }) { }
 
     void OnPlayerUpdate(Player* player, uint32 elapsed) override
     {
@@ -176,6 +177,25 @@ public:
                 state->travel.BonusHalfPoints(), swiftTravel, formId);
     }
 
+    // Playerbots' generic CanTeachSpell path also uses this shared trainer state.
+    // Only veto an available offer; never restore a restriction from another module.
+    // Actual NPC identity and fixed price still require the native purchase hook.
+    void OnPlayerGetTrainerSpellState(Player const* player, uint32 trainerId,
+        uint32 spell, Trainer::SpellState& state) override
+    {
+        if (spell != Plainsrunning::GreaterSpell || state != Trainer::SpellState::Available)
+            return;
+        bool const riteRewarded = Plainsrunning::AllRiteQuestsRewarded([player](uint32 quest)
+        {
+            return player->GetQuestRewardStatus(quest);
+        });
+        if (trainerId != 37 || !Plainsrunning::CanBuyTraining(spell, Plainsrunning::RidingTrainer,
+                player->getRace(true) == RACE_TAUREN, player->GetLevel(),
+                player->HasSpell(Plainsrunning::BasicSpell), player->HasSpell(Plainsrunning::GreaterSpell),
+                riteRewarded))
+            state = Trainer::SpellState::Unavailable;
+    }
+
     void OnPlayerModifyTrainerOffer(Player const* player, Creature const* trainer,
         uint32 spell, uint32 baseCost, bool buying, bool& allowed, int32& cost,
         bool& verifyDirectLearning) override
@@ -183,10 +203,14 @@ public:
         if (spell != Plainsrunning::GreaterSpell)
             return;
         bool const tauren = player->getRace(true) == RACE_TAUREN;
+        bool const riteRewarded = Plainsrunning::AllRiteQuestsRewarded([player](uint32 quest)
+        {
+            return player->GetQuestRewardStatus(quest);
+        });
         bool const permitted = buying ? Plainsrunning::CanBuyTraining(spell, trainer->GetEntry(),
             tauren, player->GetLevel(),
-            player->HasSpell(Plainsrunning::BasicSpell), player->HasSpell(Plainsrunning::GreaterSpell)) :
-            Plainsrunning::CanListTraining(spell, trainer->GetEntry(), tauren);
+            player->HasSpell(Plainsrunning::BasicSpell), player->HasSpell(Plainsrunning::GreaterSpell), riteRewarded) :
+            Plainsrunning::CanListTraining(spell, trainer->GetEntry(), tauren, riteRewarded);
         allowed = allowed && permitted;
         cost = Plainsrunning::TrainingCost(spell, baseCost, 1.0f);
         verifyDirectLearning = true;
