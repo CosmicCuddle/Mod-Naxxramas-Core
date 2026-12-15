@@ -1,5 +1,6 @@
 -- CosmicCuddle | The Path of Shu'halo | ancestral spirits
--- REVIEW ONLY: disposable world schema; no production execution.
+-- SUPERSEDED by 27_ancestral_ritual_forward_candidate.sql for release planning.
+-- Historical rollback-only preview; not a release candidate.
 -- No persistent spawn, gossip, loot, quest, player or DBC changes.
 -- Requires existing Elder Stonehoof and migrations 00-05.
 -- Refuse any existing template, spawn or known dependent row; replay policy
@@ -14,7 +15,7 @@ SET @spirit_ok := (
  AND NOT EXISTS (SELECT 1 FROM creature_template WHERE entry IN (91007,91008,91009))
  AND NOT EXISTS (SELECT 1 FROM creature_template_model WHERE CreatureID IN (91007,91008,91009))
  AND NOT EXISTS (SELECT 1 FROM creature_equip_template WHERE CreatureID IN (91007,91008,91009))
- AND NOT EXISTS (SELECT 1 FROM creature WHERE id IN (91007,91008,91009))
+ AND NOT EXISTS (SELECT 1 FROM creature WHERE id1 IN (91007,91008,91009) OR id2 IN (91007,91008,91009) OR id3 IN (91007,91008,91009))
  AND NOT EXISTS (SELECT 1 FROM creature_queststarter WHERE id IN (91007,91008,91009))
  AND NOT EXISTS (SELECT 1 FROM creature_questender WHERE id IN (91007,91008,91009))
  AND (SELECT COUNT(DISTINCT CreatureDisplayID) FROM creature_template_model WHERE CreatureDisplayID IN (2083,14496,4513))=3
