@@ -55,7 +55,7 @@ VALUES (5851,0,0,'Original Cairne option',1,1,5852);
 INSERT INTO trainer_spell (TrainerId,SpellId,MoneyCost,ReqSkillLine,ReqSkillRank,ReqAbility1,ReqAbility2,ReqAbility3,ReqLevel,VerifiedBuild)
 VALUES (37,90068,1000000,0,0,90067,0,0,40,0),(37,33388,90000,0,0,0,0,0,20,0);
 INSERT INTO creature_default_trainer (CreatureId,TrainerId) VALUES (3690,37),(4732,37),(4752,37),(4773,37),(7953,37);
-INSERT INTO spell_ranks (first_spell_id,spell_id,rank) VALUES (90067,90067,1),(90067,90068,2);
+INSERT INTO spell_ranks (first_spell_id,spell_id,`rank`) VALUES (90067,90067,1),(90067,90068,2);
 INSERT INTO playercreateinfo_spell_custom (racemask,classmask,Spell) VALUES (32,0,90067);
 """
 
