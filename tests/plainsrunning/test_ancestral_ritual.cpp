@@ -9,16 +9,23 @@ int main()
 {
     unsigned count=0;
     auto check=[&](bool ok){ ++count; assert(ok); };
-    check(Events.front().time==0 && Events.back().time==90000);
+    check(Events.front().time==0 && Events.back().time==102000);
     for (std::size_t i=1;i<Events.size();++i)
         check(Events[i].time>Events[i-1].time);
+    check(Events[11].stage==Stage::BlessingTahok && Events[11].time==75000);
+    check(Events[12].stage==Stage::BlessingKahan && Events[12].time==79000);
+    check(Events[13].stage==Stage::BlessingMahala && Events[13].time==83000);
+    check(Events[14].stage==Stage::Farewell && Events[14].time==87000);
     for (auto c : {Calling::Warrior,Calling::Hunter,Calling::Shaman,Calling::Druid})
     {
         auto name=std::string(ClassName(c));
         check(!name.empty());
         check(Speech(Stage::Beseech,c,"Test")=="I beseech your guidance and blessing, for this young "+name+".");
-        check(Speech(Stage::Farstrider,c,"Test").find("Ah, a young "+name+".")==0);
-        check(Speech(Stage::Farstrider,c,"Test").find(Advice(c))!=std::string::npos);
+        check(Speech(Stage::Kahan,c,"Test").find("Ah, a young "+name+".")==0);
+        check(Speech(Stage::Kahan,c,"Test").find(Advice(c))!=std::string::npos);
+        check(Speech(Stage::BlessingTahok,c,"Test")=="Take my blessing for your journey.");
+        check(Speech(Stage::BlessingKahan,c,"Test")=="You have my blessing for this rite.");
+        check(Speech(Stage::BlessingMahala,c,"Test")=="May the path of the Shu'halo prove you worthy.");
         check(Speech(Stage::Conclusion,c,"Test").find("complete, Test.")!=std::string::npos);
         check(Speech(Stage::Conclusion,c,"Test").find("May the Earth Mother guide your path.")!=std::string::npos);
         for (auto event:Events)
