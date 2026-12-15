@@ -1,0 +1,57 @@
+name: PLR QChain native database updater probe
+on:
+  push:
+    branches: [development/plr-quest-chain-sql]
+    paths:
+      - '.github/workflows/plr-native-updater-test.yml'
+      - 'tests/plainsrunning/plr_updater_probe.cpp'
+      - 'tests/plainsrunning/plr_native_updater_test.py'
+permissions:
+  contents: read
+concurrency:
+  group: plr-native-updater-probe
+  cancel-in-progress: false
+jobs:
+  native-updater:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout isolated SQL branch
+        uses: actions/checkout@v4
+        with:
+          path: module
+          persist-credentials: false
+      - name: Checkout supported Core at exact pin
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicCuddle/azerothcore-wotlk
+          ref: 125293e7019fc49f8019b4f72dc75961650d1732
+          path: acore
+          persist-credentials: false
+      - name: Install native database build dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git cmake ninja-build g++ make pkg-config file libmysqlclient-dev mysql-client libssl-dev libbz2-dev libreadline-dev libncurses-dev libboost-all-dev
+      - name: Prepare temporary test-only dbimport entry point
+        run: |
+          set -euo pipefail
+          test "$(git -C acore rev-parse HEAD)" = 125293e7019fc49f8019b4f72dc75961650d1732
+          test -f acore/src/tools/dbimport/Main.cpp
+          cp module/tests/plainsrunning/plr_updater_probe.cpp acore/src/tools/dbimport/Main.cpp
+          git -C acore diff --stat
+          python3 -m py_compile module/tests/plainsrunning/plr_native_updater_test.py
+      - name: Configure native updater-only build
+        run: |
+          cmake -S acore -B updater-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAPPS_BUILD=none -DTOOLS_BUILD=db-only -DSCRIPTS=none -DMODULES=none -DUSE_COREPCH=OFF
+      - name: Build isolated updater probe
+        run: cmake --build updater-build --target dbimport --parallel 2
+      - name: Verify native updater and run MySQL 8.0.46 cases
+        run: |
+          set -euo pipefail
+          probe="$(find updater-build -type f -name dbimport -print -quit)"
+          test -n "$probe"
+          test -x "$probe"
+          python3 module/tests/plainsrunning/plr_native_updater_test.py module acore "$probe"
+      - name: Safety boundary
+        if: always()
+        run: echo 'Disposable native test driver and synthetic MySQL only. No owner database, Worldserver startup, production changes or stable merge.'
