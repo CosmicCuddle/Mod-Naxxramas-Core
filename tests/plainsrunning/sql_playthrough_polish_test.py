@@ -244,11 +244,11 @@ def main():
         pass_case("P04 polish refuses drift")
         # Restore exactly the test value; only the disposable database is touched.
         mysql(db, "UPDATE quest_template SET LogDescription='Return to Elder Stonehoof at the tribal fire in Bloodhoof Village.' WHERE ID=91008;")
-        unchanged(db, polish.replace("SET @polish_finish :=", "SET @polish_success := 0;\\nSET @polish_finish :="))
+        unchanged(db, polish.replace("SET @polish_finish :=", "SET @polish_success := 0;\nSET @polish_finish :="))
         pass_case("P05 polish failed final gate")
         old = snapshot(db)
         p = result(db, category)
-        assert "1\\t10" in p.stdout.splitlines(), p.stdout
+        assert "1\t10" in p.stdout.splitlines(), p.stdout
         new = snapshot(db)
         added, removed = rows(new)-rows(old), rows(old)-rows(new)
         assert sum(added.values()) == sum(removed.values()) == 10
