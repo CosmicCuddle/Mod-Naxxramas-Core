@@ -4,12 +4,12 @@
 #include <cstdint>
 #include <utility>
 
-// Pure per-participant timeline. CosmicCuddle. No global NPC timer or native side effects.
+// Pure ceremony timeline. CosmicCuddle. Native ownership and animation are in the adapter.
 namespace Plainsrunning
 {
 constexpr uint32_t CeremonyQuest = 91002;
 constexpr uint32_t CeremonyCredit = 91001;
-constexpr std::array<uint32_t, 9> CeremonyTimes{{0,10000,20000,30000,45000,55000,65000,80000,90000}};
+constexpr std::array<uint32_t, 5> CeremonyTimes{{0,5000,10000,18000,22000}};
 
 class Ceremony
 {
@@ -17,8 +17,8 @@ public:
     bool Active() const { return _active; }
     void Cancel() { _active = false; _elapsed = 0; _next = 0; }
 
-    // Emit receives a zero-based timeline stage. The adapter must privately deliver
-    // its text, including stage 8, and grant credit only after a successful final stage.
+    // Emit receives a zero-based timeline stage. The NPC adapter owns the animation;
+    // credit is granted only after a successful final stage.
     template<class Emit>
     bool Start(bool eligible, Emit&& emit)
     {
