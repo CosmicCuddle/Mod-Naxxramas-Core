@@ -1,0 +1,137 @@
+"""Isolated PLR migration 06 tests. Synthetic schema/data only."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+CORE = "acda9eeac8b043ef9f0188efa35fbd9c3493c054"
+TABLES = (
+    "creature_template", "creature_template_model", "creature_model_info",
+    "creature", "creature_equip_template", "creature_queststarter",
+    "creature_questender", "creature_template_addon", "creature_template_movement",
+    "creature_template_locale", "creature_text", "creature_text_locale",
+    "smart_scripts", "creature_onkill_reputation", "creature_loot_template",
+    "creature_default_trainer", "conditions", "quest_template", "quest_template_locale",
+)
+FIXTURE = """
+INSERT INTO creature_template(entry,name,faction,npcflag) VALUES
+(91000,'Elder Stonehoof',29,3),(91001,'Witness ancestral ceremony',29,0),
+(100,'fixture A',29,0),(101,'fixture B',29,0),(102,'fixture C',29,0);
+INSERT INTO creature_template_model(CreatureID,Idx,CreatureDisplayID,DisplayScale,Probability)
+VALUES (100,0,2083,1,1),(101,0,14496,1,1),(102,0,4513,1,1);
+INSERT INTO creature_model_info(DisplayID) VALUES (2083),(14496),(4513);
+INSERT INTO creature(guid,id1,position_x,position_y,orientation) VALUES (1,91000,10,20,1.5);
+INSERT INTO quest_template(ID,LogTitle,AllowableRaces,QuestSortID,RequiredNpcOrGo1,RequiredNpcOrGoCount1,RewardXPDifficulty,LogDescription)
+VALUES (91002,'Voices Within the Smoke',32,-1011,91001,1,5,'Preserve this text'),
+(91003,'Beyond the Plains',32,-1011,91002,1,3,'Preserve adjacent quest');
+"""
+
+def run(args, sql=None, check=True):
+    p = subprocess.run(args, input=sql, text=True, encoding="utf-8", capture_output=True, timeout=120)
+    if check and p.returncode:
+        raise RuntimeError(f"{args[0]}: {p.stderr[-4000:]}")
+    return p
+
+def main():
+    assert os.environ.get("GITHUB_ACTIONS") == "true"
+    assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    module, core = map(Path, sys.argv[1:3])
+    assert run(["git", "-C", str(core), "rev-parse", "HEAD"]).stdout.strip() == CORE
+    candidate = (module / "docs/install/plainsrunning-quest-chain/27_ancestral_ritual_forward_candidate.sql").read_text()
+    ddl = []
+    for table in TABLES:
+        src = (core / "data/sql/base/db_world" / (table + ".sql")).read_text()
+        match = re.search(r"^CREATE TABLE .+?;\s*$", src, re.M | re.S)
+        assert match and "ENGINE=InnoDB" in match.group(0), table
+        ddl.append(match.group(0))
+    tag = os.environ["PLR_TEST_MYSQL_TAG"]
+    assert tag in ("8.0.46", "8.4")
+    cid = run(["docker", "run", "-d", "--network", "none",
+               "-e", "MYSQL_ALLOW_EMPTY_PASSWORD=yes", "mysql:" + tag]).stdout.strip()
+    assert re.fullmatch(r"[0-9a-f]{64}", cid)
+    def mysql(sql, db="acore_world", check=True):
+        assert db in ("acore_world", "plr_wrong", None)
+        args = ["docker", "exec", "-i", cid, "mysql", "--no-defaults",
+                "--batch", "--raw", "--skip-column-names", "--default-character-set=utf8mb4", "-uroot"]
+        return run(args + ([db] if db else []), sql, check)
+    def setup(db="acore_world"):
+        mysql(f"DROP DATABASE IF EXISTS {db}; CREATE DATABASE {db} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;", None)
+        mysql("\n".join(ddl) + FIXTURE, db)
+    def snapshot(db="acore_world"):
+        return run(["docker", "exec", cid, "mysqldump", "--no-defaults", "-uroot",
+                    "--skip-comments", "--skip-dump-date", "--skip-lock-tables",
+                    "--no-tablespaces", "--order-by-primary", "--skip-extended-insert",
+                    "--no-create-info", "--skip-add-locks", "--skip-disable-keys",
+                    "--skip-triggers", db, *TABLES]).stdout
+    def apply(mode, affected, db="acore_world", sql=candidate):
+        p = mysql(sql, db)
+        assert f"{mode}\t{affected}\t1" in p.stdout.splitlines(), p.stdout
+    def refuse(name, db="acore_world", sql=candidate):
+        before = snapshot(db)
+        p = mysql(sql, db, False)
+        assert p.returncode != 0, (name, p.stdout)
+        assert snapshot(db) == before, name
+        print("PASS", name, flush=True)
+    try:
+        assert run(["docker", "inspect", "--format", "{{.HostConfig.NetworkMode}}", cid]).stdout.strip() == "none"
+        for _ in range(60):
+            if mysql("SELECT 1;", None, False).returncode == 0:
+                time.sleep(2)
+                if mysql("SELECT 1;", None, False).returncode == 0:
+                    break
+            time.sleep(2)
+        else:
+            raise RuntimeError("MySQL did not start")
+        print(mysql("SELECT VERSION();", None).stdout, flush=True)
+        setup()
+        before = snapshot()
+        apply("INSTALL", 7)
+        after = snapshot()
+        # Compare entire persistent row delta; only six added spirit rows and one replaced quest row.
+        old_rows = set(x for x in before.splitlines() if x.startswith("INSERT INTO "))
+        new_rows = set(x for x in after.splitlines() if x.startswith("INSERT INTO "))
+        assert len(new_rows-old_rows) == 7 and len(old_rows-new_rows) == 1
+        assert all(x.startswith("INSERT INTO `quest_template`") for x in old_rows-new_rows)
+        assert mysql("SELECT LogTitle,RequiredNpcOrGo1,RequiredNpcOrGoCount1,RewardXPDifficulty,LogDescription FROM quest_template WHERE ID=91002;").stdout.strip() == "Shu'halo of Old\t91001\t1\t5\tPreserve this text"
+        assert mysql("SELECT COUNT(*) FROM creature WHERE id1 IN (91007,91008,91009) OR id2 IN (91007,91008,91009) OR id3 IN (91007,91008,91009);").stdout.strip() == "0"
+        print("PASS initial install and seven-row delta", flush=True)
+        apply("REPLAY", 0)
+        assert snapshot() == after
+        print("PASS exact replay", flush=True)
+        mysql("UPDATE creature_template SET HealthModifier=2 WHERE entry=91007;")
+        refuse("changed template despite matching identity")
+        setup()
+        apply("INSTALL", 7)
+        mysql("DELETE FROM creature_template_model WHERE CreatureID=91008;")
+        refuse("partial installed state")
+        for name, mutation in (
+            ("template collision", "INSERT INTO creature_template(entry,name) VALUES (91007,'unrelated');"),
+            ("orphan model", "INSERT INTO creature_template_model(CreatureID,CreatureDisplayID) VALUES (91008,14496);"),
+            ("secondary spawn slot", "INSERT INTO creature(guid,id2) VALUES (2,91009);"),
+            ("third spawn slot", "INSERT INTO creature(guid,id3) VALUES (2,91007);"),
+            ("orphan addon", "INSERT INTO creature_template_addon(entry) VALUES (91007);"),
+            ("orphan movement", "INSERT INTO creature_template_movement(CreatureId) VALUES (91008);"),
+            ("existing localized title", "INSERT INTO quest_template_locale(ID,locale,Title) VALUES (91002,'deDE','Existing translation');"),
+            ("unapproved quest title", "UPDATE quest_template SET LogTitle='Unrelated' WHERE ID=91002;"),
+            ("changed quest objective", "UPDATE quest_template SET RequiredNpcOrGo1=91002 WHERE ID=91002;"),
+            ("missing model info", "DELETE FROM creature_model_info WHERE DisplayID=2083;"),
+            ("wrong quest category", "UPDATE quest_template SET QuestSortID=0 WHERE ID=91002;"),
+            ("unexpected existing title only", "UPDATE quest_template SET LogTitle='Shu''halo of Old' WHERE ID=91002;"),
+        ):
+            setup()
+            mysql(mutation)
+            refuse(name)
+        setup()
+        broken = candidate.replace("SET @plr06_written_t := ROW_COUNT();",
+                                   "SET @plr06_written_t := ROW_COUNT();\nINSERT INTO plr06_guard VALUES (1);", 1)
+        assert broken != candidate
+        refuse("injected mid-transaction error", sql=broken)
+        setup("plr_wrong")
+        refuse("wrong schema", db="plr_wrong")
+    finally:
+        run(["docker", "rm", "-f", cid], check=False)
+
+if __name__ == "__main__":
+    main()
