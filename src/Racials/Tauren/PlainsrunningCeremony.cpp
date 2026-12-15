@@ -26,11 +26,13 @@ constexpr char ParticipantKey[] = "NaxxramasCore.Plainsrunning.CeremonyParticipa
 
 namespace Ritual = Plainsrunning::AncestralRitual;
 constexpr std::array<uint32, 3> SpiritEntries{91007, 91008, 91009};
-constexpr std::array<float, 3> SpiritAngles{-1.15f, 0.0f, 1.15f};
+constexpr std::array<float, 3> SpiritAngles{1.0f, 0.0f, -1.0f};
+constexpr float SpiritRadius=6.5f;
+constexpr float HalfTurn=3.14159265358979323846f;
 // Candidate single-target blessings; verify current DBC and owner balance before release.
 constexpr std::array<uint32, 3> Blessings{8907, 8914, 2791};
 constexpr uint32 GhostVisual = 22650;
-constexpr uint32 SpiritLifetime = 180000;
+constexpr uint32 SpiritLifetime = 300000;
 
 struct CeremonyState : DataMap::Base
 {
@@ -93,25 +95,29 @@ void DespawnSpirits(Creature* elder, CeremonyState& state)
     }
 }
 
-bool SummonSpirits(Player* player, Creature* elder, CeremonyState& state)
+float AncestorFacing(Creature const* elder)
 {
-    // Ground-adjusted positions relative to the existing Elder's home facing.
-    // Exact placement and visibility around the tribal fire need gameplay review.
-    for (std::size_t i = 0; i < SpiritEntries.size(); ++i)
-    {
-        Position pos = elder->GetNearPosition(4.0f, SpiritAngles[i]);
-        auto* spirit = elder->SummonCreature(SpiritEntries[i], pos,
-            TEMPSUMMON_TIMED_DESPAWN, SpiritLifetime);
-        if (!spirit)
-            return false;
-        state.spirits[i] = spirit->GetGUID();
-        spirit->SetReactState(REACT_PASSIVE);
-        spirit->SetImmuneToAll(true);
-        spirit->SetFacingToObject(player);
-        if (!spirit->AddAura(GhostVisual, spirit))
-            return false;
-    }
-    return true;
+    return Position::NormalizeOrientation(elder->GetHomePosition().GetOrientation()+HalfTurn);
+}
+
+bool SummonSpirit(Player* player, Creature* elder, CeremonyState& state, std::size_t i)
+{
+    if (!state.spirits[i].IsEmpty())
+        return false;
+    // Reverse the original home-facing arc, independent of asynchronous turning.
+    // NearPosition adjusts height; exact local scenery clearance needs gameplay.
+    float relative=AncestorFacing(elder)+SpiritAngles[i]-elder->GetOrientation();
+    Position pos=elder->GetNearPosition(SpiritRadius,relative);
+    auto* spirit=elder->SummonCreature(SpiritEntries[i],pos,
+        TEMPSUMMON_TIMED_DESPAWN,SpiritLifetime);
+    if (!spirit)
+        return false;
+    state.spirits[i]=spirit->GetGUID();
+    spirit->SetReactState(REACT_PASSIVE);
+    spirit->SetImmuneToAll(true);
+    spirit->RemoveUnitFlag2(UNIT_FLAG2_DO_NOT_FADE_IN);
+    spirit->SetFacingToObject(player);
+    return spirit->AddAura(GhostVisual,spirit)!=nullptr;
 }
 
 bool SpiritReady(Creature* elder, CeremonyState const& state, std::size_t i)
@@ -167,6 +173,26 @@ bool Emit(Player* player, Creature* elder, CeremonyState& state, Ritual::Stage s
             elder->SetStandState(UNIT_STAND_STATE_STAND);
             elder->HandleEmoteCommand(EMOTE_ONESHOT_BOW);
             break;
+        case Stage::TurnToAncestors:
+            elder->SetFacingTo(AncestorFacing(elder));
+            break;
+        case Stage::SummonTahok:
+        case Stage::SummonKahan:
+        case Stage::SummonMahala:
+            return SummonSpirit(player,elder,state,static_cast<std::size_t>(stage)-static_cast<std::size_t>(Stage::SummonTahok));
+        case Stage::DepartTahok:
+        case Stage::DepartKahan:
+        case Stage::DepartMahala:
+        {
+            auto i=static_cast<std::size_t>(stage)-static_cast<std::size_t>(Stage::DepartTahok);
+            auto* spirit=OwnedSpirit(elder,state,i);
+            if (!spirit || !SpiritReady(elder,state,i))
+                return false;
+            // Stagger departures; the client controls model fading on removal.
+            spirit->UnSummon();
+            state.spirits[i]=ObjectGuid::Empty;
+            break;
+        }
         case Stage::Beseech:
             elder->HandleEmoteCommand(EMOTE_ONESHOT_SPELL_CAST);
             break;
@@ -185,7 +211,7 @@ bool Emit(Player* player, Creature* elder, CeremonyState& state, Ritual::Stage s
     }
     if (!speech.empty())
         elder->Say(speech, LANG_UNIVERSAL, player);
-    return stage != Stage::Beseech || SummonSpirits(player, elder, state);
+    return true;
 }
 
 void Reset(Creature* elder, Player* player)
@@ -251,7 +277,7 @@ public:
         state->calling = calling;
         state->originalStand = elder->getStandState();
         player->CustomData.GetDefault<ParticipantState>(ParticipantKey)->elder = elder->GetGUID();
-        if (!state->timeline.Start(true, [&](Ritual::Stage stage) { return Emit(player, elder, *state, stage); }))
+        if (!state->timeline.Start(true, state->calling, player->GetName(), [&](Ritual::Stage stage) { return Emit(player, elder, *state, stage); }))
             Reset(elder, player);
         CloseGossipMenuFor(player);
         return true;
