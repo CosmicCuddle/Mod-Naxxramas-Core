@@ -15,15 +15,18 @@ enum class Calling { Warrior, Hunter, Shaman, Druid };
 enum class Stage : uint8_t
 {
     Preparation, Earth, Winds, Children, FromEarth, UponPlains, ReturnEarth,
-    Beseech, Stonehide, Farstrider, Dawnhoof, Farewell, Conclusion, Complete
+    Beseech, Tahok, Kahan, Mahala, BlessingTahok, BlessingKahan, BlessingMahala,
+    Farewell, Conclusion, Complete
 };
 struct Event { Stage stage; uint32_t time; };
-inline constexpr std::array<Event,14> Events{{
+inline constexpr std::array<Event,17> Events{{
     {Stage::Preparation,0}, {Stage::Earth,8000}, {Stage::Winds,11000},
     {Stage::Children,14000}, {Stage::FromEarth,18000}, {Stage::UponPlains,21000},
-    {Stage::ReturnEarth,24000}, {Stage::Beseech,27000}, {Stage::Stonehide,34000},
-    {Stage::Farstrider,47000}, {Stage::Dawnhoof,61000}, {Stage::Farewell,75000},
-    {Stage::Conclusion,83000}, {Stage::Complete,90000}
+    {Stage::ReturnEarth,24000}, {Stage::Beseech,27000}, {Stage::Tahok,34000},
+    {Stage::Kahan,47000}, {Stage::Mahala,61000},
+    {Stage::BlessingTahok,75000}, {Stage::BlessingKahan,79000},
+    {Stage::BlessingMahala,83000}, {Stage::Farewell,87000},
+    {Stage::Conclusion,95000}, {Stage::Complete,102000}
 }};
 
 inline std::string_view ClassName(Calling calling)
@@ -60,9 +63,12 @@ inline std::string Speech(Stage stage, Calling calling, std::string_view name)
         case Stage::UponPlains: return "Upon the plains, we walk.";
         case Stage::ReturnEarth: return "To the earth, we return.";
         case Stage::Beseech: return "I beseech your guidance and blessing, for this young " + std::string(ClassName(calling)) + ".";
-        case Stage::Stonehide: return "Walk with courage, young one. Let your strength be a shield for your people, not a burden upon them. Choosing to walk the Path of Shu’halo is no easy task. May the Earth Mother guide you well.";
-        case Stage::Farstrider: return "Ah, a young " + std::string(ClassName(calling)) + ". " + std::string(Advice(calling)) + " Much remains for you to learn. May you find success in the Rite of Endurance.";
-        case Stage::Dawnhoof: return "Long before Thunder Bluff stood upon these plains, our people endured many hardships. Yet through all we suffered, we never abandoned our traditions. It brings me great joy to see another of our kin carrying them forward. Honour our people, young one.";
+        case Stage::Tahok: return "Walk with courage, young one. Let your strength be a shield for your people, not a burden upon them. Choosing to walk the Path of Shu’halo is no easy task. May the Earth Mother guide you well.";
+        case Stage::Kahan: return "Ah, a young " + std::string(ClassName(calling)) + ". " + std::string(Advice(calling)) + " Much remains for you to learn. May you find success in the Rite of Endurance.";
+        case Stage::Mahala: return "Long before Thunder Bluff stood upon these plains, our people endured many hardships. Yet through all we suffered, we never abandoned our traditions. It brings me great joy to see another of our kin carrying them forward. Honour our people, young one.";
+        case Stage::BlessingTahok: return "Take my blessing for your journey.";
+        case Stage::BlessingKahan: return "You have my blessing for this rite.";
+        case Stage::BlessingMahala: return "May the path of the Shu'halo prove you worthy.";
         case Stage::Farewell: return "We thank you, honoured ancestors, for answering our call. May you find peace in the embrace of the Earth Mother, until we are gathered together once more.";
         case Stage::Conclusion: return "The offerings have been made, and the ancestors have heard us. Your preparations are complete, " + std::string(name) + ". The Rite of Endurance awaits you. May the Earth Mother guide your path.";
         case Stage::Complete: return {};
