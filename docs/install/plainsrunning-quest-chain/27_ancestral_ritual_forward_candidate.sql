@@ -7,6 +7,20 @@ SET SESSION group_concat_max_len=65535;
 CREATE TEMPORARY TABLE plr06_guard (id INT PRIMARY KEY) ENGINE=InnoDB;
 INSERT INTO plr06_guard VALUES (1);
 START TRANSACTION;
+-- Recognize only the two known creature entry layouts; unknown/mixed layouts refuse.
+SELECT CASE
+ WHEN SUM(COLUMN_NAME='id')=1 AND SUM(COLUMN_NAME IN ('id1','id2','id3'))=0 THEN 'single'
+ WHEN SUM(COLUMN_NAME='id')=0 AND SUM(COLUMN_NAME IN ('id1','id2','id3'))=3 THEN 'triple'
+ ELSE 'unsupported' END INTO @plr06_spawn_layout
+FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='creature';
+SET @plr06_spawn_count := NULL;
+SET @plr06_spawn_sql := CASE @plr06_spawn_layout
+ WHEN 'single' THEN 'SELECT COUNT(*) INTO @plr06_spawn_count FROM creature WHERE id IN (91007,91008,91009)'
+ WHEN 'triple' THEN 'SELECT COUNT(*) INTO @plr06_spawn_count FROM creature WHERE id1 IN (91007,91008,91009) OR id2 IN (91007,91008,91009) OR id3 IN (91007,91008,91009)'
+ ELSE 'SELECT NULL INTO @plr06_spawn_count' END;
+PREPARE plr06_spawn FROM @plr06_spawn_sql;
+EXECUTE plr06_spawn;
+DEALLOCATE PREPARE plr06_spawn;
 SET @plr06_environment := (
  BINARY DATABASE()=BINARY 'acore_world'
  AND (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()
@@ -19,7 +33,7 @@ SET @plr06_environment := (
  AND (BINARY LogTitle=BINARY 'Voices Within the Smoke' OR BINARY LogTitle=BINARY 'Shu''halo of Old'))=1
  AND NOT EXISTS (SELECT 1 FROM quest_template_locale WHERE ID=91002 AND COALESCE(Title,'')<>'')
  AND NOT EXISTS (SELECT 1 FROM creature_equip_template WHERE CreatureID IN (91007,91008,91009))
- AND NOT EXISTS (SELECT 1 FROM creature WHERE id1 IN (91007,91008,91009) OR id2 IN (91007,91008,91009) OR id3 IN (91007,91008,91009))
+ AND @plr06_spawn_layout IN ('single','triple') AND COALESCE(@plr06_spawn_count,-1)=0
  AND NOT EXISTS (SELECT 1 FROM creature_queststarter WHERE id IN (91007,91008,91009))
  AND NOT EXISTS (SELECT 1 FROM creature_questender WHERE id IN (91007,91008,91009))
  AND NOT EXISTS (SELECT 1 FROM creature_template_addon WHERE entry IN (91007,91008,91009))

@@ -165,6 +165,33 @@ INSERT INTO creature_model_info(DisplayID) VALUES (2083),(14496),(4513);""")
         print("PASS 06 replay after full historical sequence", flush=True)
         refuse("forced historical 00 replay after 06", sql=historical[0].read_text(encoding="utf-8"))
         refuse("forced historical 05 replay after 06", sql=historical[5].read_text(encoding="utf-8"))
+        # Owner-confirmed single-entry layout: alter only the disposable fixture.
+        def single_layout():
+            mysql("ALTER TABLE creature DROP COLUMN id2, DROP COLUMN id3, RENAME COLUMN id1 TO id;")
+        setup()
+        single_layout()
+        before = snapshot()
+        apply("INSTALL", 7)
+        after = snapshot()
+        old_rows = set(x for x in before.splitlines() if x.startswith("INSERT INTO "))
+        new_rows = set(x for x in after.splitlines() if x.startswith("INSERT INTO "))
+        assert len(new_rows-old_rows) == 7 and len(old_rows-new_rows) == 1
+        assert mysql("SELECT id FROM creature WHERE guid=1;").stdout.strip() == "91000"
+        print("PASS single-entry layout install", flush=True)
+        apply("REPLAY", 0)
+        assert snapshot() == after
+        print("PASS single-entry layout replay", flush=True)
+        setup()
+        single_layout()
+        mysql("INSERT INTO creature(guid,id) VALUES (2,91009);")
+        refuse("single-entry spawn collision")
+        setup()
+        mysql("ALTER TABLE creature DROP COLUMN id3;")
+        refuse("unsupported partial triple layout")
+        setup()
+        mysql("ALTER TABLE creature ADD COLUMN id INT UNSIGNED NOT NULL DEFAULT 0;")
+        refuse("unsupported mixed layout")
+
 
     finally:
         run(["docker", "rm", "-f", cid], check=False)
