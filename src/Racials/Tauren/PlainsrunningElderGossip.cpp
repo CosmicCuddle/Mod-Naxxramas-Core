@@ -21,13 +21,14 @@ struct FinalChoice
     uint32 credit;
     uint32 finalMenu;
     uint32 requiredCredit;
+    uint32 trial;
 };
 constexpr std::array<FinalChoice, 5> Choices{{
-    {7875,31011,91003,91002,31012,0},
-    {11823,31021,91003,91003,31022,0},
-    {10428,31031,91003,91004,31032,0},
-    {5769,31044,91007,91005,31045,0},
-    {3057,31054,91007,91006,31055,91005}
+    {7875,31011,91003,91002,31012,0,91004},
+    {11823,31021,91003,91003,31022,0,91005},
+    {10428,31031,91003,91004,31032,0,91006},
+    {5769,31044,91007,91005,31045,0,0},
+    {3057,31054,91007,91006,31055,91005,0}
 }};
 
 bool Eligible(Player* player, Creature* creature, FinalChoice const& choice)
@@ -68,10 +69,20 @@ public:
                 CloseGossipMenuFor(player);
                 return true;
             }
-            // Regional trials award blessings only after their rewards are recorded.
-            if (choice.quest != 91003)
+            // Regional dialogue unlocks the trial, never the parent blessing.
+            if (choice.quest == 91003)
+            {
+                if (!player->RecordPlrTrialDialogue(choice.trial))
+                {
+                    CloseGossipMenuFor(player);
+                    player->SendSystemMessage("Your pilgrimage dialogue could not be saved. Please contact a game master.");
+                    return true;
+                }
+                player->RefreshPlrQuestGiverStatus();
+            }
+            else
                 player->KilledMonsterCredit(choice.credit);
-            // Refresh the quest list; regional trials are enabled by active Q4, not credit.
+            // Refresh the native quest list in the same conversation, with final NPC text.
             player->PrepareGossipMenu(creature, choice.finalMenu, true);
             player->SendPreparedGossip(creature);
             return true;
