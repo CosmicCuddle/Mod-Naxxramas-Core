@@ -1,48 +1,43 @@
 // The Rite of the Eternal Plains — CosmicCuddle.
-// Native development candidate; requires staged Q3, Elder and gossip records.
+// One ceremony per Elder spawn; no global or cross-map lock.
 #include "PlainsrunningCeremony.h"
 #include "AllCreatureScript.h"
 #include "Creature.h"
 #include "GossipDef.h"
 #include "Map.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "PlayerScript.h"
 #include "ScriptedGossip.h"
-#include <array>
 #include <string>
-#include <string_view>
 
 namespace
 {
 constexpr uint32 Elder = 91000;
 constexpr uint32 ElderMenu = 31000;
 constexpr uint32 CeremonyOption = 1;
-constexpr float CeremonyRadius = 15.0f; // provisional; test at the selected sacred fire
+constexpr float CeremonyRadius = 15.0f;
 constexpr char StateKey[] = "NaxxramasCore.Plainsrunning.Ceremony";
+constexpr char ParticipantKey[] = "NaxxramasCore.Plainsrunning.CeremonyParticipant";
 
 struct CeremonyState : DataMap::Base
 {
-    ObjectGuid elder;
+    ObjectGuid participant;
     Plainsrunning::Ceremony timeline;
+    uint8 originalStand = UNIT_STAND_STATE_STAND;
 };
 
-constexpr std::array<std::string_view, 9> Lines{{
-    "Elder Stonehoof kneels and arranges the offerings. Come, $N. Sit beside me. There is no need to speak. The spirits listen to more than our words.",
-    "Elder Stonehoof places Purple Lotus and Spiritroot on the embers. Earth Mother, giver of life, guide our thoughts beyond the concerns of this world.",
-    "Elder Stonehoof places Seer's Bark. May this sacred smoke carry our prayers to those who wandered these lands before us.",
-    "Elder Stonehoof raises feathers to the sky and bows. Ancestors of the Shu'halo, we remember your journeys, your hardships and your wisdom.",
-    "The fragrance quiets your mind; memories begin to stir.",
-    "You glimpse herds crossing endless plains and tribes wandering with the seasons, guided by the Earth Mother.",
-    "The centaur descend upon the wandering tribes, forcing them to abandon their camps.",
-    "Our ancestors carried no walls upon their backs, $N. Their strength came from the land, their kin and their faith in the Earth Mother.",
-    "Elder Stonehoof opens his eyes and rises. Remember what you have witnessed this day. There is much yet to learn from the paths they travelled."
-}};
+struct ParticipantState : DataMap::Base
+{
+    ObjectGuid elder;
+};
 
 bool Eligible(Player* player, Creature const* elder)
 {
-    return player->IsInWorld() && player->IsAlive() && !player->IsBeingTeleported() &&
+    return player && player->IsInWorld() && player->IsAlive() && !player->IsBeingTeleported() &&
         player->getRace(true) == RACE_TAUREN && player->GetLevel() >= 39 &&
         elder && elder->GetEntry() == Elder && elder->IsInWorld() && elder->IsAlive() &&
+        !elder->IsInCombat() &&
         player->IsWithinDistInMap(elder, CeremonyRadius, true, false, false) &&
         player->GetQuestStatus(Plainsrunning::CeremonyQuest) == QUEST_STATUS_INCOMPLETE &&
         !player->GetQuestRewardStatus(Plainsrunning::CeremonyQuest) &&
@@ -51,16 +46,64 @@ bool Eligible(Player* player, Creature const* elder)
 
 void Emit(Player* player, Creature* elder, std::size_t stage)
 {
-    std::string line(Lines.at(stage));
-    for (auto pos = line.find("$N"); pos != std::string::npos; pos = line.find("$N", pos + player->GetName().size()))
-        line.replace(pos, 2, player->GetName());
-    // Unit::Whisper sends directly to the specified player, no shared NPC animation.
-    elder->Whisper(line, LANG_UNIVERSAL, player);
+    switch (stage)
+    {
+        case 0:
+            // The manually placed spawn's home orientation should face the tribal fire.
+            elder->SetFacingTo(elder->GetHomePosition().GetOrientation());
+            elder->SetStandState(UNIT_STAND_STATE_KNEEL);
+            elder->Say("Come, " + player->GetName() + ". Let us honour our ancestors.", LANG_UNIVERSAL, player);
+            break;
+        case 1:
+            elder->SetStandState(UNIT_STAND_STATE_STAND);
+            elder->HandleEmoteCommand(EMOTE_ONESHOT_BOW);
+            break;
+        case 2:
+            elder->HandleEmoteCommand(EMOTE_ONESHOT_SPELL_CAST);
+            elder->Say("Earth Mother, guide us. Ancestors, lend us your wisdom.", LANG_UNIVERSAL, player);
+            break;
+        case 3:
+            elder->SetFacingToObject(player);
+            elder->Say("May their wisdom guide you on the path ahead.", LANG_UNIVERSAL, player);
+            break;
+        default:
+            break;
+    }
+}
+
+void Reset(Creature* elder, Player* player)
+{
+    auto* state = elder->CustomData.Get<CeremonyState>(StateKey);
+    if (!state)
+        return;
+    if (player && player->GetGUID() == state->participant)
+    {
+        auto* participant = player->CustomData.Get<ParticipantState>(ParticipantKey);
+        if (participant && participant->elder == elder->GetGUID())
+            player->CustomData.Erase(ParticipantKey);
+    }
+    if (elder->IsAlive())
+    {
+        elder->SetStandState(state->originalStand);
+        if (elder->IsInWorld() && !elder->IsInCombat() && elder->IsStopped())
+            elder->SetFacingTo(elder->GetHomePosition().GetOrientation());
+    }
+    elder->CustomData.Erase(StateKey);
 }
 
 void Clear(Player* player)
 {
-    player->CustomData.Erase(StateKey);
+    auto* participant = player->CustomData.Get<ParticipantState>(ParticipantKey);
+    if (!participant)
+        return;
+    ObjectGuid const guid = participant->elder;
+    player->CustomData.Erase(ParticipantKey);
+    auto* map = player->FindMap();
+    Creature* elder = map ? map->GetCreature(guid) : nullptr;
+    if (elder)
+        if (auto* state = elder->CustomData.Get<CeremonyState>(StateKey);
+            state && state->participant == player->GetGUID())
+            Reset(elder, player);
 }
 
 class RiteCeremonyGossip final : public AllCreatureScript
@@ -76,20 +119,52 @@ public:
         if (menu.GetMenuId() != ElderMenu || menu.GetSenderGUID() != elder->GetGUID() ||
             !menu.GetItem(CeremonyOption))
             return false;
-        // This menu has a single ordinary gossip choice, reserved for Q3.
         if (!Eligible(player, elder))
         {
             CloseGossipMenuFor(player);
             return true;
         }
-        auto* state = player->CustomData.GetDefault<CeremonyState>(StateKey);
-        if (!state->timeline.Active())
+        if (auto* state = elder->CustomData.Get<CeremonyState>(StateKey))
         {
-            state->elder = elder->GetGUID();
-            state->timeline.Start(true, [&](std::size_t stage) { Emit(player, elder, stage); });
+            if (state->participant != player->GetGUID())
+                elder->Whisper("I am conducting a rite. Return in a moment, young one.", LANG_UNIVERSAL, player);
+            CloseGossipMenuFor(player);
+            return true;
         }
+        Clear(player);
+        auto* state = elder->CustomData.GetDefault<CeremonyState>(StateKey);
+        state->participant = player->GetGUID();
+        state->originalStand = elder->getStandState();
+        player->CustomData.GetDefault<ParticipantState>(ParticipantKey)->elder = elder->GetGUID();
+        state->timeline.Start(true, [&](std::size_t stage) { Emit(player, elder, stage); });
         CloseGossipMenuFor(player);
         return true;
+    }
+
+    void OnAllCreatureUpdate(Creature* elder, uint32 diff) override
+    {
+        if (elder->GetEntry() != Elder)
+            return;
+        auto* state = elder->CustomData.Get<CeremonyState>(StateKey);
+        if (!state)
+            return;
+        Player* player = ObjectAccessor::GetPlayer(*elder, state->participant);
+        auto* participant = player ? player->CustomData.Get<ParticipantState>(ParticipantKey) : nullptr;
+        bool const eligible = participant && participant->elder == elder->GetGUID() && Eligible(player, elder);
+        bool const finished = state->timeline.Advance(diff, eligible,
+            [&](std::size_t stage) { Emit(player, elder, stage); });
+        if (!state->timeline.Active())
+            Reset(elder, player);
+        if (finished && Eligible(player, elder))
+            player->KilledMonsterCredit(Plainsrunning::CeremonyCredit);
+    }
+
+    void OnCreatureRemoveWorld(Creature* elder) override
+    {
+        if (elder->GetEntry() != Elder)
+            return;
+        if (auto* state = elder->CustomData.Get<CeremonyState>(StateKey))
+            Reset(elder, ObjectAccessor::GetPlayer(*elder, state->participant));
     }
 };
 
@@ -97,25 +172,8 @@ class RiteCeremonyPlayer final : public PlayerScript
 {
 public:
     RiteCeremonyPlayer() : PlayerScript("NaxxramasRiteCeremonyPlayer", {
-        PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_BEFORE_LOGOUT, PLAYERHOOK_ON_LOGOUT,
+        PLAYERHOOK_ON_BEFORE_LOGOUT, PLAYERHOOK_ON_LOGOUT,
         PLAYERHOOK_ON_MAP_CHANGED, PLAYERHOOK_ON_BEFORE_TELEPORT, PLAYERHOOK_ON_QUEST_ABANDON }) {}
-
-    void OnPlayerUpdate(Player* player, uint32 diff) override
-    {
-        auto* state = player->CustomData.Get<CeremonyState>(StateKey);
-        if (!state)
-            return;
-        auto* map = player->FindMap();
-        Creature* elder = map ? map->GetCreature(state->elder) : nullptr;
-        bool const eligible = Eligible(player, elder);
-        bool const finished = state->timeline.Advance(diff, eligible,
-            [&](std::size_t stage) { Emit(player, elder, stage); });
-        bool const active = state->timeline.Active();
-        if (!active)
-            Clear(player);
-        if (finished && Eligible(player, elder))
-            player->KilledMonsterCredit(Plainsrunning::CeremonyCredit);
-    }
 
     void OnPlayerBeforeLogout(Player* player) override { Clear(player); }
     void OnPlayerLogout(Player* player) override { Clear(player); }
