@@ -4,8 +4,11 @@
 #include "Creature.h"
 #include "GossipDef.h"
 #include "Player.h"
+#include "PlayerScript.h"
+#include "QuestDef.h"
 #include "ScriptedGossip.h"
 #include <array>
+#include <utility>
 
 namespace
 {
@@ -65,9 +68,10 @@ public:
                 CloseGossipMenuFor(player);
                 return true;
             }
-            player->KilledMonsterCredit(choice.credit);
-            // Rebuild the quest list AFTER credit, so the newly enabled regional quest
-            // (or completed Q4/Q8) can be offered immediately with the final response.
+            // Regional trials award blessings only after their rewards are recorded.
+            if (choice.quest != 91003)
+                player->KilledMonsterCredit(choice.credit);
+            // Refresh the quest list; regional trials are enabled by active Q4, not credit.
             player->PrepareGossipMenu(creature, choice.finalMenu, true);
             player->SendPreparedGossip(creature);
             return true;
@@ -75,9 +79,47 @@ public:
         return false; // preserve all unrelated NPC selections
     }
 };
+constexpr std::array<std::pair<uint32, uint32>, 3> Blessings{{
+    {91004,91002}, {91005,91003}, {91006,91004}
+}};
+
+void ReconcileBlessings(Player* player)
+{
+    if (!player->IsInWorld() || player->getRace(true) != RACE_TAUREN ||
+        player->GetLevel() < 40 || player->GetQuestStatus(91003) != QUEST_STATUS_INCOMPLETE ||
+        player->GetQuestRewardStatus(91003))
+        return;
+    for (auto const& [trial, credit] : Blessings)
+        if (player->GetQuestRewardStatus(trial) &&
+            player->GetReqKillOrCastCurrentCount(91003, credit) == 0)
+            player->KilledMonsterCredit(credit);
+}
+
+class RiteBlessingRewards final : public PlayerScript
+{
+public:
+    RiteBlessingRewards() : PlayerScript("NaxxramasRiteBlessingRewards", {
+        PLAYERHOOK_ON_PLAYER_COMPLETE_QUEST, PLAYERHOOK_ON_PLAYER_QUEST_ACCEPT,
+        PLAYERHOOK_ON_LOGIN }) {}
+
+    void OnPlayerCompleteQuest(Player* player, Quest const* quest) override
+    {
+        if (quest && quest->GetQuestId() >= 91004 && quest->GetQuestId() <= 91006)
+            ReconcileBlessings(player);
+    }
+
+    void OnPlayerQuestAccept(Player* player, Quest const* quest) override
+    {
+        if (quest && quest->GetQuestId() == 91003)
+            ReconcileBlessings(player);
+    }
+
+    void OnPlayerLogin(Player* player) override { ReconcileBlessings(player); }
+};
 }
 
 void AddTaurenPlainsrunningElderGossipScripts()
 {
     new RiteElderGossip();
+    new RiteBlessingRewards();
 }
