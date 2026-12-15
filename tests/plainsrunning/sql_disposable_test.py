@@ -75,6 +75,9 @@ def main():
     docs = module / "docs/install/plainsrunning-quest-chain"
     candidate = (docs / "15_disposable_replay_migration.sql").read_text(encoding="utf-8")
     assert invoke(["git", "hash-object", str(docs / "15_disposable_replay_migration.sql")]).stdout.strip() == BLOB
+    updater_path = docs / "19_world_updater_candidate.sql"
+    updater_candidate = updater_path.read_text(encoding="utf-8")
+    assert invoke(["git", "hash-object", str(updater_path)]).stdout.strip() == "3f56bd367817a14ed88c68241ae3ad2523242991"
     preview = (docs / "09_combined_world_preview.sql").read_text(encoding="utf-8")
     ddl = []
     for t in TABLES:
@@ -90,15 +93,17 @@ def main():
     cid = invoke(["docker", "run", "-d", "--network", "none",
                   "-e", "MYSQL_ALLOW_EMPTY_PASSWORD=yes", "mysql:8.4"]).stdout.strip()
     assert re.fullmatch(r"[0-9a-f]{64}", cid)
+    # The production-style schema name below exists ONLY in this fresh container.
+    assert invoke(["docker", "inspect", "--format", "{{.HostConfig.NetworkMode}}", cid]).stdout.strip() == "none"
     def mysql(db=None, sql="", check=True):
         args = ["docker", "exec", "-i", cid, "mysql", "--no-defaults",
                 "--batch", "--raw", "--default-character-set=utf8mb4", "-uroot"]
         if db:
-            assert re.fullmatch(r"plr_(?:rite_test|synthetic_wrong)_\w+", db), db
+            assert db == "acore_world" or re.fullmatch(r"plr_(?:rite_test|synthetic_wrong)_\w+", db), db
             args.append(db)
         return invoke(args, sql, check)
     def make(name):
-        assert re.fullmatch(r"plr_(?:rite_test|synthetic_wrong)_\w+", name)
+        assert name == "acore_world" or re.fullmatch(r"plr_(?:rite_test|synthetic_wrong)_\w+", name)
         mysql(sql=f"CREATE DATABASE {name} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
         mysql(name, fixture)
         return name
@@ -197,7 +202,22 @@ def main():
         mysql(db, "ALTER TABLE item_template ENGINE=MyISAM;")
         unchanged(db, candidate)
         pass_case("T13 nontransactional table")
-        print("SYNTHETIC DATABASE TESTS COMPLETE; current owner-world and updater integration not tested", flush=True)
+        # Verify the exact review-only updater candidate under its intended schema
+        # name, exclusively via docker exec in this isolated container.
+        db = make("acore_world")
+        before = snapshot(db)
+        result(db, updater_candidate, "INSTALL", 204)
+        after = snapshot(db)
+        added, removed = rows(after)-rows(before), rows(before)-rows(after)
+        assert sum(added.values()) == 204 and sum(removed.values()) == 3
+        assert all(x.startswith(("INSERT INTO `creature_template`", "INSERT INTO `trainer_spell`")) for x in removed), removed
+        pass_case("U01 intended schema install")
+        unchanged(db, updater_candidate, "REPLAY", False)
+        pass_case("U02 intended schema replay")
+        wrong = make("plr_rite_test_updater_wrong_name")
+        unchanged(wrong, updater_candidate)
+        pass_case("U03 updater candidate wrong schema refusal")
+        print("SYNTHETIC DATABASE TESTS COMPLETE; current owner-world and native updater integration not tested", flush=True)
     finally:
         # Remove only the newly created disposable container from this run.
         invoke(["docker", "rm", "-f", cid], check=False)
