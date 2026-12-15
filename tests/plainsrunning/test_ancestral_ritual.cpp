@@ -9,13 +9,14 @@ int main()
 {
     unsigned count=0;
     auto check=[&](bool ok){ ++count; assert(ok); };
-    check(Events.front().time==0 && Events.back().time==102000);
-    for (std::size_t i=1;i<Events.size();++i)
-        check(Events[i].time>Events[i-1].time);
-    check(Events[11].stage==Stage::BlessingTahok && Events[11].time==75000);
-    check(Events[12].stage==Stage::BlessingKahan && Events[12].time==79000);
-    check(Events[13].stage==Stage::BlessingMahala && Events[13].time==83000);
-    check(Events[14].stage==Stage::Farewell && Events[14].time==87000);
+    check(Events.size()==24 && Events.front().stage==Stage::Preparation && Events.back().stage==Stage::Complete);
+    check(Events[7].stage==Stage::TurnToAncestors && Events[8].stage==Stage::Beseech);
+    check(Events[9].stage==Stage::SummonTahok && Events[10].stage==Stage::SummonKahan && Events[11].stage==Stage::SummonMahala);
+    check(Events[15].stage==Stage::BlessingTahok && Events[16].stage==Stage::BlessingKahan && Events[17].stage==Stage::BlessingMahala);
+    check(Events[18].stage==Stage::Farewell && Events[19].stage==Stage::DepartTahok && Events[20].stage==Stage::DepartKahan && Events[21].stage==Stage::DepartMahala);
+    check(SpeechGapMs==500 && ArrivalMs==3000 && DepartureMs==2000);
+    check(EstimatedBubbleMs("short")==6000);
+    check(EstimatedBubbleMs(std::string(200,'x'))>EstimatedBubbleMs("short"));
     for (auto c : {Calling::Warrior,Calling::Hunter,Calling::Shaman,Calling::Druid})
     {
         auto name=std::string(ClassName(c));
@@ -31,21 +32,28 @@ int main()
         for (auto event:Events)
         {
             auto s=Speech(event.stage,c,"Test");
-            check(s.empty()==(event.stage==Stage::Complete));
+            bool silent=event.stage==Stage::Complete || event.stage==Stage::TurnToAncestors ||
+                (event.stage>=Stage::SummonTahok && event.stage<=Stage::SummonMahala) ||
+                (event.stage>=Stage::DepartTahok && event.stage<=Stage::DepartMahala);
+            check(s.empty()==silent);
+            if (!s.empty()) check(DelayAfter(event.stage,c,"Test")==EstimatedBubbleMs(s)+500);
+            if (event.stage>=Stage::SummonTahok && event.stage<=Stage::SummonMahala) check(DelayAfter(event.stage,c,"Test")==3000);
+            if (event.stage>=Stage::DepartTahok && event.stage<=Stage::DepartMahala) check(DelayAfter(event.stage,c,"Test")==2000);
             check(s.find("hooves")==std::string::npos && s.find("wisdom")==std::string::npos);
             check(s.find("$C")==std::string::npos && s.find("$N")==std::string::npos);
         }
     }
+    auto delayAfter=[](std::size_t i){ return DelayAfter(Events[i].stage,Calling::Warrior,"Test"); };
     Timeline t;
     std::vector<Stage> emitted;
     auto emit=[&](Stage s){ emitted.push_back(s); return true; };
-    check(!t.Start(false,emit));
+    check(!t.Start(false,Calling::Warrior,"Test",emit));
     check(emitted.empty());
-    check(t.Start(true,emit));
-    check(!t.Start(true,emit));
+    check(t.Start(true,Calling::Warrior,"Test",emit));
+    check(!t.Start(true,Calling::Warrior,"Test",emit));
     for (std::size_t i=1;i<Events.size();++i)
     {
-        auto delay=Events[i].time-Events[i-1].time;
+        auto delay=delayAfter(i-1);
         check(!t.Advance(delay-1,true,emit));
         check(emitted.size()==i);
         check(t.Advance(1,true,emit)==(i==Events.size()-1));
@@ -55,7 +63,7 @@ int main()
     check(!t.Advance(90000,true,emit));
     // No catch-up or early completion under a long world-update delay.
     emitted.clear();
-    check(t.Start(true,emit));
+    check(t.Start(true,Calling::Warrior,"Test",emit));
     check(!t.Advance(std::numeric_limits<uint32_t>::max(),true,emit));
     check(emitted.size()==2 && t.Active());
     t.Cancel();
@@ -66,24 +74,24 @@ int main()
         Timeline a,b;
         auto good=[](Stage){ return true; };
         auto fail=[&](Stage s){ return s!=Events[stop].stage; };
-        check(a.Start(true,fail)==(stop!=0));
-        check(b.Start(true,good));
+        check(a.Start(true,Calling::Warrior,"Test",fail)==(stop!=0));
+        check(b.Start(true,Calling::Warrior,"Test",good));
         for (std::size_t i=1;i<stop;++i)
         {
-            auto d=Events[i].time-Events[i-1].time;
+            auto d=delayAfter(i-1);
             check(!a.Advance(d,true,fail));
             check(!b.Advance(d,true,good));
         }
         if (stop)
         {
-            auto d=Events[stop].time-Events[stop-1].time;
+            auto d=delayAfter(stop-1);
             check(!a.Advance(d,true,fail));
             check(!b.Advance(d,false,good));
         }
         else check(!b.Advance(0,false,good));
         check(!a.Active() && !b.Active());
         check(!a.Advance(90000,true,good) && !b.Advance(90000,true,good));
-        check(a.Start(true,good) && b.Start(true,good));
+        check(a.Start(true,Calling::Warrior,"Test",good) && b.Start(true,Calling::Warrior,"Test",good));
         a.Cancel();
         check(!a.Active() && b.Active());
     }

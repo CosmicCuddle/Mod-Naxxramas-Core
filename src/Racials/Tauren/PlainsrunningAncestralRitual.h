@@ -15,19 +15,23 @@ enum class Calling { Warrior, Hunter, Shaman, Druid };
 enum class Stage : uint8_t
 {
     Preparation, Earth, Winds, Children, FromEarth, UponPlains, ReturnEarth,
-    Beseech, Tahok, Kahan, Mahala, BlessingTahok, BlessingKahan, BlessingMahala,
-    Farewell, Conclusion, Complete
+    TurnToAncestors, Beseech, SummonTahok, SummonKahan, SummonMahala,
+    Tahok, Kahan, Mahala, BlessingTahok, BlessingKahan, BlessingMahala,
+    Farewell, DepartTahok, DepartKahan, DepartMahala, Conclusion, Complete
 };
-struct Event { Stage stage; uint32_t time; };
-inline constexpr std::array<Event,17> Events{{
-    {Stage::Preparation,0}, {Stage::Earth,8000}, {Stage::Winds,11000},
-    {Stage::Children,14000}, {Stage::FromEarth,18000}, {Stage::UponPlains,21000},
-    {Stage::ReturnEarth,24000}, {Stage::Beseech,27000}, {Stage::Tahok,34000},
-    {Stage::Kahan,47000}, {Stage::Mahala,61000},
-    {Stage::BlessingTahok,75000}, {Stage::BlessingKahan,79000},
-    {Stage::BlessingMahala,83000}, {Stage::Farewell,87000},
-    {Stage::Conclusion,95000}, {Stage::Complete,102000}
+struct Event { Stage stage; };
+inline constexpr std::array<Event,24> Events{{
+    {Stage::Preparation}, {Stage::Earth}, {Stage::Winds}, {Stage::Children},
+    {Stage::FromEarth}, {Stage::UponPlains}, {Stage::ReturnEarth},
+    {Stage::TurnToAncestors}, {Stage::Beseech}, {Stage::SummonTahok},
+    {Stage::SummonKahan}, {Stage::SummonMahala}, {Stage::Tahok}, {Stage::Kahan},
+    {Stage::Mahala}, {Stage::BlessingTahok}, {Stage::BlessingKahan},
+    {Stage::BlessingMahala}, {Stage::Farewell}, {Stage::DepartTahok},
+    {Stage::DepartKahan}, {Stage::DepartMahala}, {Stage::Conclusion}, {Stage::Complete}
 }};
+inline constexpr uint32_t SpeechGapMs=500;
+inline constexpr uint32_t ArrivalMs=3000;
+inline constexpr uint32_t DepartureMs=2000;
 
 inline std::string_view ClassName(Calling calling)
 {
@@ -71,9 +75,32 @@ inline std::string Speech(Stage stage, Calling calling, std::string_view name)
         case Stage::BlessingMahala: return "May the path of the Shu'halo prove you worthy.";
         case Stage::Farewell: return "We thank you, honoured ancestors, for answering our call. May you find peace in the embrace of the Earth Mother, until we are gathered together once more.";
         case Stage::Conclusion: return "The offerings have been made, and the ancestors have heard us. Your preparations are complete, " + std::string(name) + ". The Rite of Endurance awaits you. May the Earth Mother guide your path.";
+        case Stage::TurnToAncestors:
+        case Stage::SummonTahok: case Stage::SummonKahan: case Stage::SummonMahala:
+        case Stage::DepartTahok: case Stage::DepartKahan: case Stage::DepartMahala:
         case Stage::Complete: return {};
     }
     return {};
+}
+
+// Client bubble lifetime is not exposed by the server. This deliberately
+// conservative, text-length-based estimate must be calibrated in 3.3.5a.
+inline uint32_t EstimatedBubbleMs(std::string_view text)
+{
+    uint32_t estimate=1500+80*static_cast<uint32_t>(text.size());
+    return estimate < 6000 ? 6000 : estimate;
+}
+inline uint32_t DelayAfter(Stage stage, Calling calling, std::string_view name)
+{
+    auto text=Speech(stage,calling,name);
+    if (!text.empty()) return EstimatedBubbleMs(text)+SpeechGapMs;
+    switch (stage)
+    {
+        case Stage::TurnToAncestors: return 1500;
+        case Stage::SummonTahok: case Stage::SummonKahan: case Stage::SummonMahala: return ArrivalMs;
+        case Stage::DepartTahok: case Stage::DepartKahan: case Stage::DepartMahala: return DepartureMs;
+        default: return 0;
+    }
 }
 
 // One event per update, without catch-up bursts: a delayed update stretches
@@ -86,13 +113,15 @@ public:
     void Cancel() { _active=false; _next=0; _wait=0; }
 
     template<class Emit>
-    bool Start(bool eligible, Emit&& emit)
+    bool Start(bool eligible, Calling calling, std::string_view name, Emit&& emit)
     {
         if (_active || !eligible) return false;
         if (!emit(Events.front().stage)) return false;
         _active=true;
         _next=1;
-        _wait=Events[1].time;
+        _calling=calling;
+        _name=name;
+        _wait=DelayAfter(Events.front().stage,_calling,_name);
         return true;
     }
 
@@ -107,13 +136,15 @@ public:
         if (!emit(Events[_next].stage)) { Cancel(); return false; }
         ++_next;
         if (_next == Events.size()) { Cancel(); return true; }
-        _wait=Events[_next].time-Events[_next-1].time;
+        _wait=DelayAfter(Events[_next-1].stage,_calling,_name);
         return false;
     }
 private:
     bool _active=false;
     std::size_t _next=0;
     uint32_t _wait=0;
+    Calling _calling=Calling::Warrior;
+    std::string _name;
 };
 }
 #endif

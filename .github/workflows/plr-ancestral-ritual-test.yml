@@ -1,9 +1,10 @@
 name: PLR ancestral ritual focused tests
 on:
   push:
-    branches: [development/plr-ancestral-ritual]
+    branches: [development/plr-ancestral-ritual, development/plr-ritual-presentation]
     paths:
       - src/Racials/Tauren/PlainsrunningAncestralRitual.h
+      - src/Racials/Tauren/PlainsrunningCeremony.cpp
       - tests/plainsrunning/test_ancestral_ritual.cpp
       - .github/workflows/plr-ancestral-ritual-test.yml
 permissions:
