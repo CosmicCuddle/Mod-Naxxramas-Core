@@ -39,7 +39,7 @@ SET @plr06_environment := (
 CREATE TEMPORARY TABLE plr06_exp_template LIKE creature_template;
 CREATE TEMPORARY TABLE plr06_exp_model LIKE creature_template_model;
 INSERT INTO plr06_exp_template
-(entry,name,subname,minlevel,maxlevel,faction,npcflag,rank,unit_class,unit_flags,type,MovementType,BaseAttackTime,RangeAttackTime,ExperienceModifier)
+(entry,name,subname,minlevel,maxlevel,faction,npcflag,`rank`,unit_class,unit_flags,type,MovementType,BaseAttackTime,RangeAttackTime,ExperienceModifier)
 SELECT v.entry,v.name,'Ancestral Spirit',60,60,e.faction,0,0,1,770,7,0,2000,2000,0
 FROM creature_template e CROSS JOIN (
  SELECT 91007 AS entry,'Tahok Thunderhorn' AS name
