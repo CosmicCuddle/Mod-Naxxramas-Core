@@ -15,6 +15,10 @@ SET @plr_schema_ok := (DATABASE() REGEXP '^plr_rite_test_[A-Za-z0-9_]+$'
  AND (SELECT COUNT(DISTINCT TABLE_NAME) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE()
   AND TABLE_NAME IN ('item_template','creature_loot_template','creature_template','creature_template_model','creature_equip_template','npc_text','gossip_menu','quest_template','quest_template_addon','quest_offer_reward','conditions','creature_queststarter','creature_questender','gossip_menu_option') AND INDEX_NAME='PRIMARY')=14);
 INSERT INTO plr_verify_guard SELECT 1 FROM DUAL WHERE COALESCE(@plr_schema_ok,0)<>1;
+-- Check all referenced tables and reject visible triggers on owned tables before world DML.
+-- Test operator must independently confirm trigger visibility/privileges and no hidden triggers.
+SET @plr_environment_ok := ((SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('item_template','creature_loot_template','creature_template','creature_template_model','creature_equip_template','npc_text','gossip_menu','quest_template','quest_template_addon','quest_offer_reward','quest_request_items','creature_queststarter','creature_questender','conditions','gossip_menu_option','trainer_spell','creature_default_trainer','spell_ranks','playercreateinfo_spell_custom') AND ENGINE='InnoDB')=19 AND NOT EXISTS (SELECT 1 FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND EVENT_OBJECT_TABLE IN ('item_template','creature_loot_template','creature_template','creature_template_model','creature_equip_template','npc_text','gossip_menu','quest_template','quest_template_addon','quest_offer_reward','creature_queststarter','creature_questender','conditions','gossip_menu_option','trainer_spell')));
+INSERT INTO plr_verify_guard SELECT 1 FROM DUAL WHERE COALESCE(@plr_environment_ok,0)<>1;
 SET @plr_cairne := (SELECT IF(COUNT(*)=1,MAX(entry),NULL) FROM creature_template WHERE name='Cairne Bloodhoof');
 INSERT INTO plr_verify_guard SELECT 1 FROM DUAL WHERE COALESCE(@plr_cairne,0)<>3057
  OR (SELECT COUNT(*) FROM creature_template WHERE entry=2984 AND name='Seer Wiserunner' AND faction>0)<>1;
@@ -638,6 +642,7 @@ SELECT @plr_mode AS plr_mode;
 -- Refuse before world mutations; duplicate sentinel causes nonzero client exit.
 INSERT INTO plr_verify_guard SELECT 1 FROM DUAL WHERE @plr_mode='REFUSE';
 SET @plr_batch_ok := IF(@plr_mode='INSTALL',1,0);
+SET @plr_world_affected := 0;
 SET @plr_assets_ok := (@plr_batch_ok=1 AND (
     NOT EXISTS (SELECT 1 FROM item_template WHERE entry BETWEEN 91000 AND 91099)
     AND NOT EXISTS (SELECT 1 FROM creature_loot_template WHERE Item BETWEEN 91000 AND 91003)
@@ -672,6 +677,7 @@ FROM (
     UNION ALL SELECT 91003,15,'Cracked Glasshide Scales',6629,0,250,0
 ) v WHERE @plr_assets_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS inserted_item_rows_expected_4;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=4,1,0);
 
@@ -690,6 +696,7 @@ FROM (
     UNION ALL SELECT 5421,91003,73,0,1,2,'PLR - Cracked Glasshide Scales'
 ) v WHERE @plr_assets_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS inserted_loot_rows_expected_10;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=10,1,0);
 SELECT entry,name,displayid,Quality,SellPrice,stackable,bonding FROM item_template WHERE entry BETWEEN 91000 AND 91003 ORDER BY entry;
@@ -723,6 +730,7 @@ INSERT INTO creature_template
 SELECT 91000,'Elder Stonehoof','Keeper of the Plains',31000,60,60,faction,3,0,1,770,7,0,2000,2000,0
 FROM creature_template WHERE entry=2984 AND @plr_npc_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS elder_expected_1;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=1,1,0);
 -- Six credit-only templates, never spawned. Use a valid existing model for loader compatibility.
@@ -738,16 +746,19 @@ FROM creature_template c CROSS JOIN (
  UNION ALL SELECT 91006,'Hear Cairne''s wisdom'
 ) v WHERE c.entry=2984 AND @plr_npc_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS credit_templates_expected_6;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=6,1,0);
 INSERT INTO creature_template_model (CreatureID,Idx,CreatureDisplayID,DisplayScale,Probability)
 SELECT entry,0,3815,1,1 FROM creature_template WHERE entry BETWEEN 91000 AND 91006 AND @plr_npc_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS model_rows_expected_7;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=7,1,0);
 INSERT INTO creature_equip_template (CreatureID,ID,ItemID1,ItemID2,ItemID3)
 SELECT 91000,1,2495,0,0 FROM DUAL WHERE @plr_npc_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS equipment_expected_1;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=1,1,0);
 INSERT INTO npc_text (ID,text0_0,text0_1,Probability0)
@@ -755,10 +766,12 @@ SELECT 91000,'May the Earth Mother guide your journeys, young one. Remember that
 'May the Earth Mother guide your journeys, young one. Remember that wherever your travels take you, the wisdom of our ancestors is never far from you.',1
 FROM DUAL WHERE @plr_npc_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS elder_text_expected_1;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=1,1,0);
 INSERT INTO gossip_menu (MenuID,TextID) SELECT 31000,91000 FROM DUAL WHERE @plr_npc_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS elder_menu_expected_1;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=1,1,0);
 SELECT entry,name,subname,faction,npcflag,unit_flags FROM creature_template WHERE entry BETWEEN 91000 AND 91006 ORDER BY entry;
@@ -816,6 +829,7 @@ SELECT v.ID,v.QuestType,v.QuestLevel,v.MinLevel,v.AllowableRaces,v.RewardXPDiffi
  UNION ALL SELECT 91008, 2, 43, 40, 32, 1, 0, 0, 256, 81, 2500, 'A Rite Fulfilled', 'Speak with Kar Stormsinger in Bloodhoof Village.', 'You have received the blessings of our people, listened to the wisdom of our elders and walked the paths of those who came before us.$B$BIn doing so, you have honoured one of our people’s oldest traditions.$B$BYour journeys have strengthened both your body and spirit, preparing you for the many paths that lie ahead.$B$BSeek out Kar Stormsinger in Bloodhoof Village, to the south of Thunder Bluff. Tell him of your pilgrimage and the blessings you have received.$B$BMay the Earth Mother watch over you, $N, wherever your hooves may carry you.', 0, 0, 0, 0, 0, 0, '', '', '', 0, 0, 0, 0, 0, 0, 0, 0
 ) v WHERE @plr_quests_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS quest_rows_expected_9;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=9,1,0);
 INSERT INTO quest_template_addon (ID,PrevQuestID,AllowableClasses,SpecialFlags)
@@ -831,6 +845,7 @@ SELECT v.ID,v.PrevQuestID,v.AllowableClasses,v.SpecialFlags FROM (
  UNION ALL SELECT 91008, 91007, 0, 320
 ) v WHERE @plr_quests_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS addon_rows_expected_9;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=9,1,0);
 INSERT INTO quest_offer_reward (ID,RewardText)
@@ -846,6 +861,7 @@ SELECT v.ID,v.RewardText FROM (
  UNION ALL SELECT 91008, 'Word of your pilgrimage has reached me, $N.$B$BYou have walked the lands of our ancestors, earned the blessings of our people and honoured the traditions of the Shu’halo.$B$BYour journeys have strengthened both your body and spirit, and I see that you are ready to travel greater distances than before.$B$BSpeak with me when you are ready, and I shall share with you what I know of Plainsrunning.$B$BMay the Earth Mother guide your steps.'
 ) v WHERE @plr_quests_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS reward_text_rows_expected_9;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=9,1,0);
 -- Branch Q5–Q7 and shared Q8 require additional conditions; PrevQuestID=0 is deliberate here.
@@ -904,6 +920,7 @@ FROM (
  UNION ALL SELECT 91007,0,8,91006,0,0,'PLR Q8: Q7 rewarded'
 ) v WHERE @plr_links_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS conditions_expected_13;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=13,1,0);
 
@@ -922,6 +939,7 @@ SELECT v.npc,v.quest FROM (
  UNION ALL SELECT @plr_cairne,91008
 ) v WHERE @plr_links_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS starters_expected_11;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=11,1,0);
 INSERT INTO creature_questender (id,quest)
@@ -939,6 +957,7 @@ SELECT v.npc,v.quest FROM (
  UNION ALL SELECT 3690,91008
 ) v WHERE @plr_links_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS enders_expected_11;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=11,1,0);
 SELECT * FROM conditions WHERE SourceTypeOrReferenceId=19 AND SourceEntry BETWEEN 91000 AND 91008 ORDER BY SourceEntry,ElseGroup,ConditionTypeOrReference,ConditionValue1;
@@ -990,6 +1009,7 @@ SELECT v.ID,v.text0_0,v.text0_1,v.Probability0 FROM (
  UNION ALL SELECT 91055, 'Then you have understood the meaning of this rite. You are Shu’halo, a child of the Earth Mother and a keeper of our people’s heritage. May your journeys be long, your spirit unwavering and your heart forever guided by the wisdom of those who came before you.', 'Then you have understood the meaning of this rite. You are Shu’halo, a child of the Earth Mother and a keeper of our people’s heritage. May your journeys be long, your spirit unwavering and your heart forever guided by the wisdom of those who came before you.', 1
 ) v WHERE @plr_gossip_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS npc_text_expected_21;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=21,1,0);
 INSERT INTO gossip_menu (MenuID,TextID)
@@ -1017,6 +1037,7 @@ SELECT v.MenuID,v.TextID FROM (
  UNION ALL SELECT 31055, 91055
 ) v WHERE @plr_gossip_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS gossip_menu_expected_21;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=21,1,0);
 INSERT INTO gossip_menu_option (MenuID,OptionID,OptionIcon,OptionText,OptionType,OptionNpcFlag,ActionMenuID)
@@ -1039,6 +1060,7 @@ SELECT v.MenuID,v.OptionID,v.OptionIcon,v.OptionText,v.OptionType,v.OptionNpcFla
  UNION ALL SELECT 31054, 90, 0, 'I will honour our traditions and carry their wisdom with me.', 1, 1, 31055
 ) v WHERE @plr_gossip_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS gossip_menu_option_expected_16;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=16,1,0);
 INSERT INTO conditions (SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,ConditionTypeOrReference,ConditionTarget,ConditionValue1,ConditionValue2,ConditionValue3,NegativeCondition,Comment)
@@ -1082,6 +1104,7 @@ SELECT v.SourceTypeOrReferenceId,v.SourceGroup,v.SourceEntry,v.SourceId,v.ElseGr
  UNION ALL SELECT 15, 31054, 90, 0, 0, 48, 0, 91007, 0, 1, 0, 'PLR Cairne: Hamuul credit first'
 ) v WHERE @plr_gossip_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS conditions_expected_37;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=37,1,0);
 
@@ -1109,6 +1132,7 @@ SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_ceremony_ok=1,1,0);
 INSERT INTO gossip_menu_option (MenuID,OptionID,OptionIcon,OptionText,OptionType,OptionNpcFlag,ActionMenuID)
 SELECT 31000,1,0,'I am ready to begin the ceremony.',1,1,0 FROM DUAL WHERE @plr_ceremony_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS options_expected_1;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=1,1,0);
 INSERT INTO conditions
@@ -1116,6 +1140,7 @@ INSERT INTO conditions
 SELECT 15,31000,1,0,0,9,0,91002,0,0,0,'PLR Q3 active and incomplete' FROM DUAL WHERE @plr_ceremony_ok=1 AND @plr_batch_ok=1
 UNION ALL SELECT 15,31000,1,0,0,48,0,91002,0,1,1,'PLR Q3 not yet credited' FROM DUAL WHERE @plr_ceremony_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS conditions_expected_2;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=2,1,0);
 SELECT * FROM gossip_menu_option WHERE MenuID=31000;
@@ -1154,6 +1179,7 @@ FROM gossip_menu_option o JOIN (
  SELECT 31010 AS custom_menu,6228 AS base UNION ALL SELECT 31040,1629 UNION ALL SELECT 31050,5851
 ) m ON o.MenuID=m.custom_menu WHERE o.OptionID=90 AND @plr_entry_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS additive_options_expected_3;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=3,1,0);
 INSERT INTO conditions (SourceTypeOrReferenceId,SourceGroup,SourceEntry,SourceId,ElseGroup,ConditionTypeOrReference,ConditionTarget,ConditionValue1,ConditionValue2,ConditionValue3,NegativeCondition,ErrorType,ErrorTextId,ScriptName,Comment)
@@ -1162,6 +1188,7 @@ FROM conditions c JOIN (
  SELECT 31010 AS custom_menu,6228 AS base UNION ALL SELECT 31040,1629 UNION ALL SELECT 31050,5851
 ) m ON c.SourceGroup=m.custom_menu WHERE c.SourceTypeOrReferenceId=15 AND c.SourceEntry=90 AND @plr_entry_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS additive_conditions_expected_7;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=7,1,0);
 -- These two NPCs had only questgiver flag 2. Add gossip bit, preserving questgiver.
@@ -1169,6 +1196,7 @@ SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=7,1,0);
 UPDATE creature_template SET npcflag=npcflag|1, gossip_menu_id=CASE entry WHEN 11823 THEN 31020 WHEN 10428 THEN 31030 END
 WHERE entry IN (11823,10428) AND @plr_entry_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS new_gossip_npcs_expected_2;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=2,1,0);
 SELECT entry,name,gossip_menu_id,npcflag,ScriptName FROM creature_template WHERE entry IN (3057,5769,7875,11823,10428);
@@ -1205,6 +1233,7 @@ SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_trainer_ok=1,1,0);
 UPDATE trainer_spell SET MoneyCost=150000
 WHERE TrainerId=37 AND SpellId=90068 AND MoneyCost=1000000 AND @plr_trainer_ok=1 AND @plr_batch_ok=1;
 SET @plr_rows := ROW_COUNT();
+SET @plr_world_affected := @plr_world_affected + @plr_rows;
 SELECT @plr_rows AS changed_rows_expected_1;
 SET @plr_batch_ok := IF(@plr_batch_ok=1 AND @plr_rows=1,1,0);
 SELECT * FROM trainer_spell WHERE SpellId=90068;
@@ -1526,8 +1555,8 @@ SET @plr_npc_before := (SELECT COUNT(*) FROM creature_template WHERE entry IN (1
 SET @plr_npc_after := (SELECT COUNT(*) FROM creature_template WHERE ((entry=11823 AND name='Vark Battlescar' AND gossip_menu_id=31020) OR (entry=10428 AND name='Motega Firemane' AND gossip_menu_id=31030)) AND npcflag=3 AND ScriptName='' AND AIName='')=2;
 SET @plr_price := (SELECT MoneyCost FROM trainer_spell WHERE TrainerId=37 AND SpellId=90068 AND ReqSkillLine=0 AND ReqSkillRank=0 AND ReqAbility1=90067 AND ReqAbility2=0 AND ReqAbility3=0 AND ReqLevel=40 AND VerifiedBuild=0);
 
-SET @plr_success := IF(@plr_external_ok=1 AND @plr_generated_ok=1 AND @plr_owned_exact=1 AND @plr_npc_after=1 AND @plr_price=150000 AND ((@plr_mode='INSTALL' AND @plr_first_install_ok=1) OR @plr_mode='REPLAY'),1,0);
-SELECT @plr_mode AS plr_mode, @plr_success AS plr_success;
+SET @plr_success := IF(@plr_external_ok=1 AND @plr_generated_ok=1 AND @plr_owned_exact=1 AND @plr_npc_after=1 AND @plr_price=150000 AND ((@plr_mode='INSTALL' AND @plr_first_install_ok=1 AND @plr_world_affected=204) OR (@plr_mode='REPLAY' AND @plr_world_affected=0)),1,0);
+SELECT @plr_mode AS plr_mode, @plr_world_affected AS affected_world_rows, @plr_success AS plr_success;
 SET @plr_finish := IF(@plr_success=1,'COMMIT','DO 0');
 PREPARE plr_finish_stmt FROM @plr_finish;
 EXECUTE plr_finish_stmt;
