@@ -1,0 +1,32 @@
+# Alt Progression — character schema review (2026-12-17)
+
+Owner: CosmicCuddle. **Development-only; not approved for production.**
+
+The adjacent `character_schema_candidate.sql` consolidates the exact three schema definitions used in the isolated MySQL workflow, with source pins and blob hashes. It deliberately lives outside `data/sql` until the runtime design, production preflight, updater compatibility and migration tests are complete.
+
+## Scope and restrictions
+
+- 17 additive InnoDB table definitions. No fixture rows, balance changes, receipt commissioning, grants, backfill, deletes or drops.
+- Includes shared operation/active-slot/reference/travel/provenance/resolution tables and the current managed ownership/journal dependencies. The final release may narrow this set only after proving all runtime dependencies.
+- Existing `characters`, `character_settings`, `character_queststatus` and `character_queststatus_rewarded` are not altered.
+- The existing Vezrath display-name SQL remains separate.
+- Requires verified MySQL 8.0.16+ CHECK enforcement, strict SQL mode, correct schema permissions, exact key/column compatibility and no conflicting tables or triggers. Do not import into a live database or an owner backup.
+- MySQL DDL implicitly commits. A partial migration cannot be treated as rolled back, and `CREATE TABLE IF NOT EXISTS` must not hide a collision.
+
+## Review and deployment gates
+
+1. Verify the final matched Core/IP/Character Services/Playerbots revisions and schema dependency inventory. Review the original production database schema through read-only inspection, not a guessed structure.
+2. Check that all 17 candidate names are absent; if any exist, stop and compare definitions, constraints and contents. Do not overwrite or drop them.
+3. Verify the candidate on a newly created disposable database using the exact supported server version, strict mode, keys and constraints. Test interrupted DDL, safe restart/refusal, updater bookkeeping and schema presence checks.
+4. Resolve first-use and legacy receipt commissioning separately. Missing, malformed or ambiguous receipts remain unknown; no blanket unpaid receipt creation or automatic refunds.
+5. Complete actual gameplay, reference provenance, writer exclusion, owner reconciliation and restart recovery. The schema does not provide these by itself.
+6. Obtain owner approval for production build, migration and commissioning. Take and verify a restorable source/build/config/character database backup before any live SQL. Retain paid features OFF until acceptance tests pass.
+7. Promote only the reviewed schema to the Naxxramas Core updater, with a unique update name and compatibility record. Keep the candidate history.
+
+## Rollback
+
+Before production, document a tested restore procedure from the verified pre-migration backup. After any real purchase, do not drop tables, discard journals, or restore individual gold/receipt rows in isolation. Stop sales and reconcile payment, progression and receipt state under the owner-approved recovery plan. No automated downgrade is supplied.
+
+## Current status
+
+Exact source DDL has been consolidated for review. Earlier disposable test runs exercised the source definitions separately; this package has not yet been executed as a migration, and no updater or production action is authorised.
