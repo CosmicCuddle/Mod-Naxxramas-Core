@@ -6,7 +6,7 @@ The adjacent `character_schema_candidate.sql` consolidates the exact three schem
 
 ## Scope and restrictions
 
-- 17 additive InnoDB table definitions. No fixture rows, balance changes, receipt commissioning, grants, backfill, deletes or drops.
+- 18 additive InnoDB table definitions. No fixture rows, balance changes, receipt commissioning, grants, backfill, deletes or drops.
 - Includes shared operation/active-slot/reference/travel/provenance/resolution tables and the current managed ownership/journal dependencies. The final release may narrow this set only after proving all runtime dependencies.
 - Existing `characters`, `character_settings`, `character_queststatus` and `character_queststatus_rewarded` are not altered.
 - The existing Vezrath display-name SQL remains separate.
@@ -16,7 +16,7 @@ The adjacent `character_schema_candidate.sql` consolidates the exact three schem
 ## Review and deployment gates
 
 1. Verify the final matched Core/IP/Character Services/Playerbots revisions and schema dependency inventory. Review the original production database schema through read-only inspection, not a guessed structure.
-2. Check that all 17 candidate names are absent; if any exist, stop and compare definitions, constraints and contents. Do not overwrite or drop them.
+2. Check that all 18 candidate names are absent; if any exist, stop and compare definitions, constraints and contents. Do not overwrite or drop them.
 3. Verify the candidate on a newly created disposable database using the exact supported server version, strict mode, keys and constraints. Test interrupted DDL, safe restart/refusal, updater bookkeeping and schema presence checks.
 4. Resolve first-use and legacy receipt commissioning separately. Missing, malformed or ambiguous receipts remain unknown; no blanket unpaid receipt creation or automatic refunds.
 5. Complete actual gameplay, reference provenance, writer exclusion, owner reconciliation and restart recovery. The schema does not provide these by itself.
@@ -26,6 +26,10 @@ The adjacent `character_schema_candidate.sql` consolidates the exact three schem
 ## Rollback
 
 Before production, document a tested restore procedure from the verified pre-migration backup. After any real purchase, do not drop tables, discard journals, or restore individual gold/receipt rows in isolation. Stop sales and reconcile payment, progression and receipt state under the owner-approved recovery plan. No automated downgrade is supplied.
+
+## Legacy eligibility authorization
+
+The additional `ip_alt_legacy_authorization` candidate is empty by design. Only a separately reviewed, owner-approved audit may authorize a specific character/account, ceiling, revision and audit reference. Reference approval does not establish earned final boss completion: the two optional final-milestone bits require independent evidence of actual Kel'Thuzad or Kil'jaeden completion. No automatic promotion from raw markers, purchased stages or imported records. Revocation prevents further eligibility and must not remove settled purchases. The audit writer, identity/lifecycle review and complete natural evidence path are outstanding. No real approvals have been inserted.
 
 ## Current status
 
