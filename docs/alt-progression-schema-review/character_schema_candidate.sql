@@ -7,8 +7,8 @@
 -- Must validate exact schema/dependencies and migration recovery before promotion.
 -- Source pins and blob identifiers in each section below.
 
--- Source: CosmicCuddle/mod-individual-progression @ c2be014bc1a07b6fec2f9d7806625f682c920db0
--- tests/db_harness/alt_purchase_schema_candidate.sql (blob 3169d6bba2cf56a2021510874f15b7d6b92af8b9)
+-- Source: CosmicCuddle/mod-individual-progression @ 3e7a7a87f4d3d4ed7da401bd7954d79309a62d45
+-- tests/db_harness/alt_purchase_schema_candidate.sql (blob 5c34f6c7eed4f374f7335bf9e45f85ff4dc1a9ca)
 -- DISPOSABLE HARNESS SCHEMA CANDIDATE ONLY. Not an updater migration.
 -- Do not execute on live acore_characters, a production backup or any
 -- shared DB. No CREATE IF NOT EXISTS: schema collisions must fail.
@@ -104,6 +104,28 @@ CREATE TABLE ip_alt_purchased_milestone (
     CONSTRAINT ip_alt_milestone_owner FOREIGN KEY (buyer_guid,operation_id)
         REFERENCES ip_alt_operation(buyer_guid,operation_id),
     CHECK (stage BETWEEN 1 AND 7)
+) ENGINE=InnoDB;
+
+-- Explicit owner-approved legacy baseline. No automatic population.
+-- This is NOT current IP progression or a purchase entitlement.
+-- ceiling is independently reviewed reference eligibility; earned_final_mask
+-- is separate proof of actual final boss completion (1=Vanilla, 2=TBC).
+-- Reference approval alone never implies either earned final milestone.
+CREATE TABLE ip_alt_legacy_authorization (
+    character_guid INT UNSIGNED PRIMARY KEY,
+    account_id INT UNSIGNED NOT NULL,
+    ceiling TINYINT UNSIGNED NOT NULL,
+    earned_final_mask TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    audit_reference VARBINARY(128) NOT NULL,
+    revision BIGINT UNSIGNED NOT NULL,
+    approved_at BIGINT UNSIGNED NOT NULL,
+    revoked TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    CHECK (character_guid > 0 AND account_id > 0),
+    CHECK (ceiling BETWEEN 1 AND 18 AND earned_final_mask BETWEEN 0 AND 3),
+    CHECK ((earned_final_mask & 1) = 0 OR ceiling >= 7),
+    CHECK ((earned_final_mask & 2) = 0 OR ceiling >= 13),
+    CHECK (OCTET_LENGTH(audit_reference) BETWEEN 1 AND 128),
+    CHECK (revision > 0 AND approved_at > 0 AND revoked IN (0,1))
 ) ENGINE=InnoDB;
 
 -- Source: CosmicCuddle/azerothcore-wotlk @ cdb7d168b009996001b33ee9773c8ebb763dd400
