@@ -2,7 +2,7 @@
 
 Owner: CosmicCuddle. **Development-only; not approved for production.**
 
-The adjacent `character_schema_candidate.sql` consolidates the exact three schema definitions used in the isolated MySQL workflow, with source pins and blob hashes. It deliberately lives outside `data/sql` until the runtime design, production preflight, updater compatibility and migration tests are complete.
+The adjacent `character_schema_candidate.sql` consolidates the exact three current disposable-harness schema definitions, with source pins and blob hashes. The newly added legacy authorization table has not yet been tested. It deliberately lives outside `data/sql` until the runtime design, production preflight, updater compatibility and migration tests are complete.
 
 ## Scope and restrictions
 
@@ -33,4 +33,4 @@ The additional `ip_alt_legacy_authorization` candidate is empty by design. Only 
 
 ## Current status
 
-Exact source DDL has been consolidated for review. Earlier disposable test runs exercised the source definitions separately; this package has not yet been executed as a migration, and no updater or production action is authorised.
+Exact source DDL has been consolidated for review. Earlier disposable test runs exercised the previous 17 table definitions separately. The new 18-table package, including the legacy authorization candidate, has not been tested as a migration, and no updater or production action is authorised.
