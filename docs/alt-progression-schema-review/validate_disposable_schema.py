@@ -21,10 +21,10 @@ preflight = (directory / "schema_preflight.sql").read_text()
 def statements(text):
     return [s.strip() for s in re.sub(r"^\s*--[^\n]*$", "", text, flags=re.M).split(";") if s.strip()]
 names = re.findall(r"^CREATE TABLE (\w+) \(", ddl, re.M)
-assert len(names) == len(set(names)) == 21
+assert len(names) == len(set(names)) == 25
 create = statements(ddl)
 queries = statements(preflight)
-assert len(create) == 21 and len(queries) == 8
+assert len(create) == 25 and len(queries) == 8
 assert all(s.startswith("CREATE TABLE ") and "IF NOT EXISTS" not in s for s in create)
 subprocess.run(["sudo","systemctl","start","mysql"],check=True)
 root = ["sudo","mysql","--no-defaults","--protocol=socket","--socket=/var/run/mysqld/mysqld.sock","-uroot"]
@@ -81,7 +81,7 @@ print("PASS partial migration collision and refusal",flush=True)
 # Apply the exact consolidated package once. No fixtures or seed rows.
 sql(ddl,clean)
 listed=sql(queries[1],clean).splitlines()
-assert len(listed)==21 and {r.split("\t")[0] for r in listed}==set(names)
+assert len(listed)==25 and {r.split("\t")[0] for r in listed}==set(names)
 assert all(r.split("\t")[1:]==["BASE TABLE","InnoDB"] for r in listed)
 assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in names)
 # Prove actual CHECK, FK and unique-key enforcement with rejected statements.
@@ -94,21 +94,22 @@ sql("DELETE FROM ip_alt_reference WHERE buyer_guid=22001",clean)
 assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in names)
 assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in ("characters","character_settings","character_queststatus","character_queststatus_rewarded"))
 sql(ddl,clean,error=1050)
-assert len(sql(queries[1],clean).splitlines())==21
-# Natural head/event coexistence and constraint check in the consolidated package.
-# Standalone focused validation already passed 50539550324; only check
-# cross-package presence, owner FK and cleanup here, not all cases again.
-sql("INSERT INTO ip_alt_natural_event VALUES (22002,1,1,7,0,351019,1,0xA1,123)",clean,error=1452)
-sql("INSERT INTO ip_alt_natural_authority VALUES (22002,1,1,0)",clean)
-sql("INSERT INTO ip_alt_natural_event VALUES (22002,1,1,7,0,351019,1,0xA1,123)",clean)
-sql("DELETE FROM ip_alt_natural_event WHERE character_guid=22002",clean)
-sql("DELETE FROM ip_alt_natural_authority WHERE character_guid=22002",clean)
+assert len(sql(queries[1],clean).splitlines())==25
+# Focused six-table fixture already passed 50553184677. Only verify
+# cross-package coexistence and partial-DDL detection here.
+sql("INSERT INTO ip_alt_natural_authority(character_guid,account_id,generation,revision,revoked) VALUES (22002,1,1,1,0)",clean,error=1452)
+# Scope exists but is suspended: this is metadata only, never a grant.
+sql("INSERT INTO ip_alt_trust_scope(scope_kind,scope_id,account_id,state,revision,natural_revision,allocation_domain,audit_id,reason,changed_at) VALUES (0,1,0,0,1,0,90,'fixture','synthetic',100)",clean)
+sql("INSERT INTO ip_alt_trust_scope(scope_kind,scope_id,account_id,state,revision,natural_revision,allocation_domain,audit_id,reason,changed_at) VALUES (2,22002,1,1,1,0,NULL,'fixture','synthetic',100)",clean)
+sql("INSERT INTO ip_alt_trust_generation(generation,character_guid,account_id,policy_version,baseline_version,baseline,commission_audit,commissioned_at,state,revision) VALUES (1,22002,1,1,1,0xA1,'fixture',100,1,1)",clean)
+assert sql("SELECT COUNT(*) FROM ip_alt_natural_authority",clean)=="0"
+assert sql("SELECT COUNT(*) FROM ip_alt_natural_event",clean)=="0"
+sql("DELETE FROM ip_alt_trust_generation WHERE generation=1; DELETE FROM ip_alt_trust_scope WHERE scope_id IN (1,22002)",clean)
 assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in names)
-# Verify collision detection for a partial migration containing only the
-# final natural head table, rather than just the first old table.
-sql(create[-2]+";",partial)
-assert {r.split("\t")[0] for r in sql(queries[1],partial).splitlines()}=={names[0],"ip_alt_natural_authority"}
-print("PASS exact 21-table schema, natural owner FK, CHECK/FK/unique enforcement, collision refusal; no character data or seeds",flush=True)
+# A partial trust-scope table must be detected before any DDL is attempted.
+sql(create[-6]+";",partial)
+assert {r.split("\t")[0] for r in sql(queries[1],partial).splitlines()}=={names[0],"ip_alt_trust_scope"}
+print("PASS exact 25-table schema, forward trust owner FK, empty authority, CHECK/FK/unique enforcement, collision refusal; no character data or seeds",flush=True)
 
 # Synthetic-only commissioning acceptance. No actual character names or
 # records are copied, no disposition of the owner's legacy cohort.

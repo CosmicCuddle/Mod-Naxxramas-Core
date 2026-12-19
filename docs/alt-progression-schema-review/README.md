@@ -6,7 +6,7 @@ The adjacent `character_schema_candidate.sql` consolidates the exact four curren
 
 ## Scope and restrictions
 
-- 21 additive InnoDB table definitions. No fixture rows, balance changes, receipt commissioning, grants, backfill, deletes or drops.
+- 25 additive InnoDB table definitions. No fixture rows, balance changes, receipt commissioning, grants, backfill, deletes or drops.
 - Includes shared operation/active-slot/reference/travel/provenance/resolution tables and the current managed ownership/journal dependencies. The final release may narrow this set only after proving all runtime dependencies.
 - Existing `characters`, `character_settings`, `character_queststatus` and `character_queststatus_rewarded` are not altered.
 - The existing Vezrath display-name SQL remains separate.
@@ -16,7 +16,7 @@ The adjacent `character_schema_candidate.sql` consolidates the exact four curren
 ## Review and deployment gates
 
 1. Verify the final matched Core/IP/Character Services/Playerbots revisions and schema dependency inventory. Review the original production database schema through read-only inspection, not a guessed structure.
-2. Check that all 21 candidate names are absent; if any exist, stop and compare definitions, constraints and contents. Do not overwrite or drop them.
+2. Check that all 25 candidate names are absent; if any exist, stop and compare definitions, constraints and contents. Do not overwrite or drop them.
 3. Verify the candidate on a newly created disposable database using the exact supported server version, strict mode, keys and constraints. Test interrupted DDL, safe restart/refusal, updater bookkeeping and schema presence checks.
 4. Resolve first-use and legacy receipt commissioning separately. Missing, malformed or ambiguous receipts remain unknown; no blanket unpaid receipt creation or automatic refunds.
 5. Complete actual gameplay, reference provenance, writer exclusion, owner reconciliation and restart recovery. The schema does not provide these by itself.
@@ -58,3 +58,7 @@ Exact source DDL has been consolidated for review. Earlier disposable test runs 
 ## MA2 natural authority review extension (2026-12-19)
 
 The previously validated 19-table package is unchanged byte-for-byte in its original source sections (Core and IP source blobs rechecked against Core `7281a42` and IP `2309b79`). The two natural-authority definitions from IP `2309b794c1dee1d700097803c7a8e356ec6d3eb6`, blob `e4a28d5485c994adf6bb4a02bc5d19a656bbfc69`, are appended verbatim. DEV-00 #61 decision 7874656099 permits fresh disposable MySQL validation only; standalone constraints passed #50539550324. Preflight now includes both natural tables and existing FK namespace. The consolidated 21-table package and partial natural-table collision check require a fresh isolated validation. No updater registration, production adoption, backfill, commissioning or certified writer. Natural authority remains unqualified until actual trusted provenance, atomic save, exact debit binding, transfer protection and gameplay acceptance are implemented. Previous 19-table validation references above are historical; they do not verify this extension.
+
+
+## Forward-only trust replacement (2026-12-19)
+DEV-00 #61 decision 7876441987 authorizes the six-table alternative in a fresh disposable environment only. IP `c6b067b104d1e212366eb7303486b599b4540078` blob `52bd3b7935282a10f88bd2a05ee7f88bc2f9ae4f` passed isolated MySQL workflow #50553184677. The original 19-table package remains byte-identical in its source sections; replace the prior two-table natural definitions with the exact six-table candidate, for 25 total. This is a pre-adoption review alternative, not a migration of an existing two-table deployment. Preflight recognizes all six names and trust/natural FK namespaces. Synthetic cross-package checks must pass before further acceptance. Actual generation lifecycle, canonical origin, exact protected save, administrative gates, reader and quote integration, external restore domain registry and gameplay remain outstanding. No production updater, activation, backfill, real commissioning or automatic grant. Historical 19/21-table records are not proof of the 25-table package.

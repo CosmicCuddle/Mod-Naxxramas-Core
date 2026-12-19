@@ -1,4 +1,4 @@
--- CosmicCuddle — read-only preflight for the 21-table candidate.
+-- CosmicCuddle — read-only preflight for the 25-table candidate.
 -- Use ONLY a restored disposable copy, before creating candidate tables.
 -- No mutations, no receipt payloads, no character identities.
 -- Empty mismatch/collision/trigger result sets are necessary, not sufficient.
@@ -26,6 +26,10 @@ WHERE TABLE_SCHEMA=DATABASE()
     'ip_alt_purchased_milestone',
     'ip_alt_legacy_authorization',
     'ip_alt_event_observation',
+    'ip_alt_trust_scope',
+    'ip_alt_trust_generation',
+    'ip_alt_trusted_occurrence',
+    'ip_alt_trusted_attempt',
     'ip_alt_natural_authority',
     'ip_alt_natural_event',
     'cosmic_character_owner_epoch',
@@ -118,6 +122,10 @@ WHERE TRIGGER_SCHEMA=DATABASE()
     'ip_alt_purchased_milestone',
     'ip_alt_legacy_authorization',
     'ip_alt_event_observation',
+    'ip_alt_trust_scope',
+    'ip_alt_trust_generation',
+    'ip_alt_trusted_occurrence',
+    'ip_alt_trusted_attempt',
     'ip_alt_natural_authority',
     'ip_alt_natural_event',
     'cosmic_character_owner_epoch',
@@ -138,5 +146,7 @@ SELECT TABLE_NAME,CONSTRAINT_NAME
 FROM information_schema.TABLE_CONSTRAINTS
 WHERE CONSTRAINT_SCHEMA=DATABASE() AND CONSTRAINT_TYPE='FOREIGN KEY'
   AND (LOWER(CONSTRAINT_NAME) LIKE 'ip!_alt!_%' ESCAPE '!'
-    OR LOWER(CONSTRAINT_NAME) LIKE 'cosmic!_%' ESCAPE '!')
+    OR LOWER(CONSTRAINT_NAME) LIKE 'cosmic!_%' ESCAPE '!'
+    OR LOWER(CONSTRAINT_NAME) LIKE 'trust!_%' ESCAPE '!'
+    OR LOWER(CONSTRAINT_NAME) LIKE 'natural!_%' ESCAPE '!')
 ORDER BY TABLE_NAME,CONSTRAINT_NAME;
