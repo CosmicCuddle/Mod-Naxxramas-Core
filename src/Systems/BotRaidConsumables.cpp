@@ -29,6 +29,7 @@
 #include "DBCStores.h"
 #include "GameTime.h"
 #include "GreaterFireProtectionOneShot.h"
+#include "ConsumableValueState.h"
 #include "VanillaRaidConsumableProfiles.h"
 #include "WorldBossConsumableAdmission.h"
 #include "WorldBossTrackerTransition.h"
@@ -391,11 +392,7 @@ namespace
     std::unordered_map<ObjectGuid::LowType, RaidConsumableTracker>
         RaidConsumableTrackers;
 
-    std::unordered_map<ObjectGuid::LowType, uint64>
-        ConsumableCooldownUntil;
-
-    std::unordered_map<ObjectGuid::LowType, bool>
-        ConsumableAliveState;
+    NaxxramasConsumables::ConsumableValueState<ObjectGuid::LowType> ConsumableValues;
 
     void AddConsumableDebugMessage(
         PreparationStats& stats,
@@ -473,28 +470,7 @@ namespace
             player->GetGUID().
                 GetCounter();
 
-        auto itr =
-            ConsumableCooldownUntil.find(
-                guid);
-
-        if (itr ==
-            ConsumableCooldownUntil.end())
-        {
-            return 0;
-        }
-
-        uint64 now =
-            GetConsumableNow();
-
-        if (itr->second <= now)
-        {
-            ConsumableCooldownUntil.erase(
-                itr);
-            return 0;
-        }
-
-        return static_cast<uint32>(
-            itr->second - now);
+        return static_cast<uint32>(ConsumableValues.Remaining(guid, GetConsumableNow()));
     }
 
     void StartConsumableCooldown(
@@ -503,11 +479,8 @@ namespace
         if (!player)
             return;
 
-        ConsumableCooldownUntil[
-            player->GetGUID().
-                GetCounter()] =
-            GetConsumableNow() +
-            CONSUMABLE_COMMAND_COOLDOWN_SECONDS;
+        ConsumableValues.Start(player->GetGUID().GetCounter(),
+            GetConsumableNow() + CONSUMABLE_COMMAND_COOLDOWN_SECONDS);
     }
 
     void ResetConsumableCooldownForGroup(
@@ -516,32 +489,20 @@ namespace
         if (!deadPlayer)
             return;
 
-        Group* group =
-            deadPlayer->GetGroup();
-
+        Group* group = deadPlayer->GetGroup();
         if (!group)
         {
-            ConsumableCooldownUntil.erase(
-                deadPlayer->GetGUID().
-                    GetCounter());
+            ConsumableValues.Reset({deadPlayer->GetGUID().GetCounter()});
             return;
         }
 
-        for (GroupReference* itr =
-                 group->GetFirstMember();
-             itr != nullptr;
-             itr = itr->next())
-        {
-            Player* member =
-                itr->GetSource();
-
-            if (!member)
-                continue;
-
-            ConsumableCooldownUntil.erase(
-                member->GetGUID().
-                    GetCounter());
-        }
+        // Preserve the existing native group enumeration. Only GUID values
+        // enter the synchronized container; no Group callbacks under its lock.
+        std::vector<ObjectGuid::LowType> members;
+        for (GroupReference* itr = group->GetFirstMember(); itr; itr = itr->next())
+            if (Player* member = itr->GetSource())
+                members.push_back(member->GetGUID().GetCounter());
+        ConsumableValues.Reset(members);
     }
 
     bool CheckConsumableCooldown(
@@ -5063,27 +5024,8 @@ public:
         bool alive =
             player->IsAlive();
 
-        auto aliveItr =
-            ConsumableAliveState.find(
-                guid);
-
-        if (aliveItr ==
-            ConsumableAliveState.end())
-        {
-            ConsumableAliveState[
-                guid] = alive;
-        }
-        else
-        {
-            if (aliveItr->second &&
-                !alive)
-            {
-                ResetConsumableCooldownForGroup(
-                    player);
-            }
-
-            aliveItr->second = alive;
-        }
+        if (ConsumableValues.ObserveAlive(guid, alive))
+            ResetConsumableCooldownForGroup(player);
 
         auto itr =
             RaidConsumableTrackers.find(
@@ -5193,8 +5135,7 @@ public:
         RaidConsumableTrackers.erase(
             guid);
 
-        ConsumableAliveState.erase(
-            guid);
+        ConsumableValues.ForgetAlive(guid);
 
         // Keep an unexpired cooldown across logout so relogging
         // cannot bypass the 10-minute restriction.
