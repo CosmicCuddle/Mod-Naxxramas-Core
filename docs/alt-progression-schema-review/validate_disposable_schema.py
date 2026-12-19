@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Validate reviewed DDL only on a fresh GitHub-hosted disposable runner."""
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or os.environ.get("GITHUB_REPOSITORY") != "CosmicCuddle/azerothcore-wotlk" or os.environ.get("GITHUB_REF") != "refs/heads/test/alt-progression-disposable-mysql-20261216":
+    raise SystemExit("Refuse: not the approved isolated workflow")
+if len(sys.argv) != 2:
+    raise SystemExit("Expected pinned Core checkout path")
+core = pathlib.Path(sys.argv[1]).resolve()
+workspace = pathlib.Path(os.environ["GITHUB_WORKSPACE"]).resolve()
+assert core == workspace / "core"
+assert subprocess.check_output(["git","-C",str(core),"rev-parse","HEAD"],text=True).strip() == "ddead98be68e5f489a8768f791693afc4c8e12b7"
+directory = pathlib.Path(__file__).resolve().parent
+assert directory.is_relative_to(workspace / "naxx")
+ddl = (directory / "character_schema_candidate.sql").read_text()
+preflight = (directory / "schema_preflight.sql").read_text()
+def statements(text):
+    return [s.strip() for s in re.sub(r"^\s*--[^\n]*$", "", text, flags=re.M).split(";") if s.strip()]
+names = re.findall(r"^CREATE TABLE (\w+) \(", ddl, re.M)
+assert len(names) == len(set(names)) == 19
+create = statements(ddl)
+queries = statements(preflight)
+assert len(create) == 19 and len(queries) == 8
+assert all(s.startswith("CREATE TABLE ") and "IF NOT EXISTS" not in s for s in create)
+subprocess.run(["sudo","systemctl","start","mysql"],check=True)
+root = ["sudo","mysql","--no-defaults","--protocol=socket","--socket=/var/run/mysqld/mysqld.sock","-uroot"]
+if subprocess.run(root+["-N","-e","SELECT 1"],capture_output=True).returncode:
+    root = ["env","MYSQL_PWD=root","mysql","--no-defaults","--protocol=socket","--socket=/var/run/mysqld/mysqld.sock","-uroot"]
+def sql(query, schema=None, *, error=None):
+    cmd=root+["--batch","--skip-column-names","--default-character-set=utf8mb4"]
+    if schema:
+        assert schema in ("ip_schema_review_clean","ip_schema_review_partial")
+        cmd.append(schema)
+    result=subprocess.run(cmd,input=query,text=True,capture_output=True,timeout=90)
+    if error:
+        assert result.returncode and re.search(r"ERROR "+str(error)+r"\b",result.stderr),result.stderr
+        return ""
+    if result.returncode:
+        raise RuntimeError(result.stderr)
+    return result.stdout.strip()
+assert sql("SELECT SUBSTRING_INDEX(VERSION(),'.',2)")=="8.0"
+assert sql("SELECT @@bind_address")=="127.0.0.1"
+assert sql("SELECT @@SESSION.foreign_key_checks")=="1"
+assert any(m in sql("SELECT @@SESSION.sql_mode").split(",") for m in ("STRICT_TRANS_TABLES","STRICT_ALL_TABLES"))
+schema_files=sorted((core/"data/sql/base/db_characters").glob("*.sql"))
+assert len(schema_files)>100
+migrations=("2026_06_24_00.sql","2026_07_18_00.sql","2026_07_21_00.sql","2026_07_22_00.sql","2026_08_15_00.sql","2026_10_31_00.sql","2026_11_03_00.sql")
+for schema in ("ip_schema_review_clean","ip_schema_review_partial"):
+    assert sql("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='"+schema+"'")=="0"
+    sql("CREATE DATABASE "+schema+" CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+    assert sql("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()",schema)=="0"
+    for path in schema_files:
+        sql(path.read_text(),schema)
+    assert sql("SELECT MAX(name) FROM updates",schema)=="2026_06_01_00.sql"
+    for name in migrations:
+        sql((core/"data/sql/updates/db_characters"/name).read_text(),schema)
+    for i, query in enumerate(queries):
+        result=sql(query,schema)
+        if i in (1,2,3,4,6,7):
+            assert not result,(i,result)
+        elif i==0:
+            assert result.split("\t")[0]==schema,result
+        else:
+            assert set(result.splitlines())=={"character_settings\tsource\tutf8mb4\tutf8mb4_unicode_ci","character_settings\tdata\tutf8mb4\tutf8mb4_unicode_ci"},result
+    print("PASS clean preflight",schema,flush=True)
+
+clean="ip_schema_review_clean"
+partial="ip_schema_review_partial"
+# An interrupted first DDL statement survives; never auto-repair.
+sql(create[0]+";",partial)
+assert sql(queries[1],partial).split("\t")[0]==names[0]
+sql(ddl,partial,error=1050)
+assert sql(queries[1],partial).split("\t")[0]==names[0]
+assert sql("SELECT COUNT(*) FROM "+names[0],partial)=="0"
+print("PASS partial migration collision and refusal",flush=True)
+
+# Apply the exact consolidated package once. No fixtures or seed rows.
+sql(ddl,clean)
+listed=sql(queries[1],clean).splitlines()
+assert len(listed)==19 and {r.split("\t")[0] for r in listed}==set(names)
+assert all(r.split("\t")[1:]==["BASE TABLE","InnoDB"] for r in listed)
+assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in names)
+# Prove actual CHECK, FK and unique-key enforcement with rejected statements.
+sql("INSERT INTO ip_alt_reference VALUES (22001,0,NULL,0)",clean,error=3819)
+sql("INSERT INTO ip_alt_active_operation VALUES (22001,22001)",clean,error=1452)
+sql("INSERT INTO ip_alt_reference VALUES (22001,0,NULL,1)",clean)
+sql("INSERT INTO ip_alt_reference VALUES (22001,0,NULL,2)",clean,error=1062)
+assert sql("SELECT revision FROM ip_alt_reference WHERE buyer_guid=22001",clean)=="1"
+sql("DELETE FROM ip_alt_reference WHERE buyer_guid=22001",clean)
+assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in names)
+assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in ("characters","character_settings","character_queststatus","character_queststatus_rewarded"))
+sql(ddl,clean,error=1050)
+assert len(sql(queries[1],clean).splitlines())==19
+print("PASS exact 19-table schema, CHECK/FK/unique enforcement, collision refusal; no character data or seeds",flush=True)
+# No cleanup against other schemas. Hosted runner is discarded.
