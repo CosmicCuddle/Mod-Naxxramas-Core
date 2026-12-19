@@ -4,11 +4,12 @@
 -- Empty mismatch/collision/trigger result sets are necessary, not sufficient.
 -- Compare metadata to pinned Core ddead98be68e5f489a8768f791693afc4c8e12b7.
 -- Do not run the candidate automatically from these results.
+-- CHECK enforcement must be verified with a disposable constraint test;
+-- do not assume a portable session variable for CHECK enforcement.
 
 SELECT DATABASE() AS selected_schema, VERSION() AS mysql_version,
        @@SESSION.sql_mode AS session_sql_mode,
        @@SESSION.foreign_key_checks AS foreign_key_checks,
-       @@SESSION.check_constraint_checks AS check_constraint_checks,
        @@lower_case_table_names AS lower_case_table_names;
 
 -- Any row: stop; compare exact names, type, engine, full DDL and contents.
