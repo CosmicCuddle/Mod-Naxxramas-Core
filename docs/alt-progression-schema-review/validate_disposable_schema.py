@@ -96,4 +96,48 @@ assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in ("characters","cha
 sql(ddl,clean,error=1050)
 assert len(sql(queries[1],clean).splitlines())==19
 print("PASS exact 19-table schema, CHECK/FK/unique enforcement, collision refusal; no character data or seeds",flush=True)
+
+# Synthetic-only commissioning acceptance. No actual character names or
+# records are copied, no disposition of the owner's legacy cohort.
+commission=(directory/"commission_unpaid_receipt_candidate.sql").read_text()
+sql("""
+INSERT INTO characters(guid,account,name,race,class,gender,level,money,taximask,innTriggerId,online)
+VALUES (23001,1,'SchemaReviewA',1,1,0,60,1234567,'',0,0),
+       (23002,1,'SchemaReviewB',1,1,0,27,1234567,'',0,0),
+       (23003,1,'SchemaReviewC',1,1,0,60,1234567,'',0,0),
+       (23004,1,'SchemaReviewD',1,1,0,60,1234567,'',0,1);
+INSERT INTO character_queststatus_rewarded(guid,quest,active)
+VALUES (23001,66001,1),(23002,66008,1),(23003,66001,1);
+INSERT INTO character_settings(guid,source,data)
+VALUES (23003,'IP_PAID_EXPANSION','preserve exact historical bytes '),
+       (23001,'schema_review_unrelated','unrelated payload');
+""",clean)
+def snapshot():
+    return tuple(sql("SELECT * FROM "+n+" ORDER BY "+key,clean)
+                 for n,key in (("characters","guid"),("character_queststatus","guid,quest"),
+                               ("character_queststatus_rewarded","guid,quest")))
+before=snapshot()
+other=sql("SELECT guid,HEX(source),HEX(data) FROM character_settings ORDER BY guid,source",clean)
+def commission_one(guid=23001,account=1,level=60,money=1234567,mask=1,review=True):
+    # all inputs are fixed synthetic integers; never interpolate owner data.
+    params=(f"SET @commission_guid={guid},@commission_account={account},"
+            f"@commission_race=1,@commission_class=1,@commission_level={level},"
+            f"@commission_money={money},@commission_marker_mask={mask},"
+            "@commission_review="+("'SYNTHETIC-REVIEW-ONLY'" if review else "NULL")+";")
+    return sql(params+"START TRANSACTION;"+commission+"SELECT ROW_COUNT(); COMMIT;",clean)
+assert commission_one(review=False)=="0"
+assert commission_one(account=2)=="0"
+assert commission_one(money=1234568)=="0"
+assert commission_one(mask=0)=="0"
+assert commission_one(guid=23002,level=27,mask=128)=="0"
+assert commission_one(guid=23003)=="0"
+assert commission_one(guid=23004,mask=0)=="0"
+assert sql("SELECT guid,HEX(source),HEX(data) FROM character_settings ORDER BY guid,source",clean)==other
+assert commission_one()=="1"
+assert commission_one()=="0"
+assert sql("SELECT HEX(data) FROM character_settings WHERE guid=23001 AND BINARY source=BINARY 'ip_paid_expansion'",clean)=="30203020302031203020302030203020"
+assert sql("SELECT guid,HEX(source),HEX(data) FROM character_settings WHERE NOT (guid=23001 AND BINARY source=BINARY 'ip_paid_expansion') ORDER BY guid,source",clean)==other
+assert snapshot()==before
+assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in names)
+print("PASS synthetic individual unpaid receipt: exact bytes, stale/online/anomalous/existing refusal, replay refusal, no money/stage/other data change",flush=True)
 # No cleanup against other schemas. Hosted runner is discarded.
