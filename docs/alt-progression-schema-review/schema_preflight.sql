@@ -1,4 +1,4 @@
--- CosmicCuddle — read-only preflight for the 19-table candidate.
+-- CosmicCuddle — read-only preflight for the 21-table candidate.
 -- Use ONLY a restored disposable copy, before creating candidate tables.
 -- No mutations, no receipt payloads, no character identities.
 -- Empty mismatch/collision/trigger result sets are necessary, not sufficient.
@@ -26,6 +26,8 @@ WHERE TABLE_SCHEMA=DATABASE()
     'ip_alt_purchased_milestone',
     'ip_alt_legacy_authorization',
     'ip_alt_event_observation',
+    'ip_alt_natural_authority',
+    'ip_alt_natural_event',
     'cosmic_character_owner_epoch',
     'cosmic_character_owner_active',
     'cosmic_character_owner_release',
@@ -116,6 +118,8 @@ WHERE TRIGGER_SCHEMA=DATABASE()
     'ip_alt_purchased_milestone',
     'ip_alt_legacy_authorization',
     'ip_alt_event_observation',
+    'ip_alt_natural_authority',
+    'ip_alt_natural_event',
     'cosmic_character_owner_epoch',
     'cosmic_character_owner_active',
     'cosmic_character_owner_release',

@@ -2,11 +2,11 @@
 
 Owner: CosmicCuddle. **Development-only; not approved for production.**
 
-The adjacent `character_schema_candidate.sql` consolidates the exact three current disposable-harness schema definitions, with source pins and blob hashes. The legacy authorization and fresh-event observation tables are included in the validated consolidated DDL; runtime authority remains unverified. It deliberately lives outside `data/sql` until the runtime design, production preflight, updater compatibility and migration tests are complete.
+The adjacent `character_schema_candidate.sql` consolidates the exact four current disposable-harness schema definitions, with source pins and blob hashes. The legacy authorization and fresh-event observation tables are included in the validated consolidated DDL; runtime authority remains unverified. It deliberately lives outside `data/sql` until the runtime design, production preflight, updater compatibility and migration tests are complete.
 
 ## Scope and restrictions
 
-- 19 additive InnoDB table definitions. No fixture rows, balance changes, receipt commissioning, grants, backfill, deletes or drops.
+- 21 additive InnoDB table definitions. No fixture rows, balance changes, receipt commissioning, grants, backfill, deletes or drops.
 - Includes shared operation/active-slot/reference/travel/provenance/resolution tables and the current managed ownership/journal dependencies. The final release may narrow this set only after proving all runtime dependencies.
 - Existing `characters`, `character_settings`, `character_queststatus` and `character_queststatus_rewarded` are not altered.
 - The existing Vezrath display-name SQL remains separate.
@@ -16,7 +16,7 @@ The adjacent `character_schema_candidate.sql` consolidates the exact three curre
 ## Review and deployment gates
 
 1. Verify the final matched Core/IP/Character Services/Playerbots revisions and schema dependency inventory. Review the original production database schema through read-only inspection, not a guessed structure.
-2. Check that all 19 candidate names are absent; if any exist, stop and compare definitions, constraints and contents. Do not overwrite or drop them.
+2. Check that all 21 candidate names are absent; if any exist, stop and compare definitions, constraints and contents. Do not overwrite or drop them.
 3. Verify the candidate on a newly created disposable database using the exact supported server version, strict mode, keys and constraints. Test interrupted DDL, safe restart/refusal, updater bookkeeping and schema presence checks.
 4. Resolve first-use and legacy receipt commissioning separately. Missing, malformed or ambiguous receipts remain unknown; no blanket unpaid receipt creation or automatic refunds.
 5. Complete actual gameplay, reference provenance, writer exclusion, owner reconciliation and restart recovery. The schema does not provide these by itself.
@@ -53,3 +53,8 @@ Exact source DDL has been consolidated for review. Earlier disposable test runs 
 ## Individually reviewed unpaid receipt — staging-only candidate
 
 `commission_unpaid_receipt_candidate.sql` is an insert-only, deliberately disposable-schema-bound test of commissioning a missing canonical unpaid receipt for one explicitly identified ordinary Vanilla character. It refuses a stale account/race/class/level/money/marker snapshot, online or deleted character, existing receipt (including case variants), raw stage 8+, Into the Breach evidence, active entry quests, inactive markers, purchase history, or managed owner. A synthetic review token is not authorization and no real character is selected. The runner exercises refusal, exact canonical bytes, replay, and preservation of unrelated character/quest/settings records. This candidate must never be copied into the updater or run on production: owner-approved individual dispositions, verified account type/race/start/access and external writer exclusion, actual restore/relog testing, a reviewed production adapter and explicit activation remain mandatory. Testdruid and Nyxipha are not commissioned by this test. No legacy authority or paid access granted.
+
+
+## MA2 natural authority review extension (2026-12-19)
+
+The previously validated 19-table package is unchanged byte-for-byte in its original source sections (Core and IP source blobs rechecked against Core `7281a42` and IP `2309b79`). The two natural-authority definitions from IP `2309b794c1dee1d700097803c7a8e356ec6d3eb6`, blob `e4a28d5485c994adf6bb4a02bc5d19a656bbfc69`, are appended verbatim. DEV-00 #61 decision 7874656099 permits fresh disposable MySQL validation only; standalone constraints passed #50539550324. Preflight now includes both natural tables and existing FK namespace. The consolidated 21-table package and partial natural-table collision check require a fresh isolated validation. No updater registration, production adoption, backfill, commissioning or certified writer. Natural authority remains unqualified until actual trusted provenance, atomic save, exact debit binding, transfer protection and gameplay acceptance are implemented. Previous 19-table validation references above are historical; they do not verify this extension.
