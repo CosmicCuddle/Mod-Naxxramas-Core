@@ -102,10 +102,10 @@ print("PASS exact 19-table schema, CHECK/FK/unique enforcement, collision refusa
 commission=(directory/"commission_unpaid_receipt_candidate.sql").read_text()
 sql("""
 INSERT INTO characters(guid,account,name,race,class,gender,level,money,taximask,innTriggerId,online)
-VALUES (23001,1,'SchemaReviewA',1,1,0,60,1234567,'',0,0),
-       (23002,1,'SchemaReviewB',1,1,0,27,1234567,'',0,0),
-       (23003,1,'SchemaReviewC',1,1,0,60,1234567,'',0,0),
-       (23004,1,'SchemaReviewD',1,1,0,60,1234567,'',0,1);
+VALUES (23001,1,'ReviewA',1,1,0,60,1234567,'',0,0),
+       (23002,1,'ReviewB',1,1,0,27,1234567,'',0,0),
+       (23003,1,'ReviewC',1,1,0,60,1234567,'',0,0),
+       (23004,1,'ReviewD',1,1,0,60,1234567,'',0,1);
 INSERT INTO character_queststatus_rewarded(guid,quest,active)
 VALUES (23001,66001,1),(23002,66008,1),(23003,66001,1);
 INSERT INTO character_settings(guid,source,data)
