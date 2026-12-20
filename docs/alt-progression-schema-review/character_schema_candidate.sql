@@ -486,3 +486,68 @@ CREATE TABLE ip_alt_natural_event (
     CHECK (CAST(HEX(origin_key) AS BINARY)=CAST(CONCAT('49504E31',LPAD(HEX(allocation_domain),16,'0'),
         LPAD(HEX(occurrence_sequence),16,'0'),LPAD(HEX(event_kind),2,'0'),LPAD(HEX(stage),2,'0'),LPAD(HEX(event_id),8,'0')) AS BINARY))
 ) ENGINE=InnoDB;
+
+-- Source: CosmicCuddle/azerothcore-wotlk @ e6924eafd68094d06aee595b8c43e567a7eb868d
+-- Path: tests/character_services/alt_allocation_intent_candidate.sql
+-- Git blob: 7d303ce6b1826dab2f7751ca6735321a88f81df6
+-- DISPOSABLE TEST CANDIDATE ONLY. No production migration or activation.
+-- Retained native allocation intent, NOT an entitlement or payment ledger.
+CREATE TABLE ip_alt_allocation_intent (
+    allocation_domain BIGINT UNSIGNED NOT NULL,
+    request_key VARBINARY(128) NOT NULL,
+    canonical_start VARBINARY(1024) NOT NULL,
+    character_guid INT UNSIGNED NOT NULL,
+    account_id INT UNSIGNED NOT NULL,
+    preparation_epoch BIGINT UNSIGNED NOT NULL,
+    intent_payload MEDIUMBLOB NOT NULL,
+    state TINYINT UNSIGNED NOT NULL,
+    occurrence_sequence BIGINT UNSIGNED NULL,
+    attempt_id BIGINT UNSIGNED NULL,
+    recovery_at BIGINT UNSIGNED NULL,
+    recovery_audit VARBINARY(128) NULL,
+    PRIMARY KEY (allocation_domain,request_key),
+    UNIQUE KEY allocation_intent_start (allocation_domain,canonical_start),
+    KEY allocation_intent_pending_owner (state,character_guid,account_id),
+    CHECK (allocation_domain>0 AND character_guid>0 AND account_id>0 AND preparation_epoch>0),
+    CHECK (OCTET_LENGTH(request_key) BETWEEN 1 AND 128 AND OCTET_LENGTH(canonical_start) BETWEEN 1 AND 1024),
+    CHECK (OCTET_LENGTH(intent_payload) BETWEEN 1 AND 16384),
+    -- State 1 is original acknowledged allocation only. State 2 is an
+    -- independently audited, uncredited terminal invalidation, never ack.
+    CHECK ((state=0 AND occurrence_sequence IS NULL AND attempt_id IS NULL AND recovery_at IS NULL AND recovery_audit IS NULL) OR
+           (state=1 AND occurrence_sequence IS NOT NULL AND occurrence_sequence>0 AND attempt_id IS NOT NULL AND attempt_id>0
+             AND recovery_at IS NULL AND recovery_audit IS NULL) OR
+           (state=2 AND occurrence_sequence IS NOT NULL AND occurrence_sequence>0 AND attempt_id IS NOT NULL AND attempt_id>0
+             AND recovery_at IS NOT NULL AND recovery_at>0 AND recovery_audit IS NOT NULL AND OCTET_LENGTH(recovery_audit) BETWEEN 1 AND 128))
+) ENGINE=InnoDB;
+
+-- Source: CosmicCuddle/azerothcore-wotlk @ e6924eafd68094d06aee595b8c43e567a7eb868d
+-- Path: tests/character_services/alt_settlement_intent_candidate.sql
+-- Git blob: 54f4c8d54ae3bd834c5f39733cc3c3c3dff8e2c0
+-- DISPOSABLE TEST CANDIDATE ONLY; never run on production.
+-- Retained exact terminal settlement intent; no entitlement or payment ledger.
+-- Production migration ownership/review and full recovery remain outstanding.
+CREATE TABLE ip_alt_settlement_intent (
+    allocation_domain BIGINT UNSIGNED NOT NULL,
+    attempt_id BIGINT UNSIGNED NOT NULL,
+    occurrence_sequence BIGINT UNSIGNED NOT NULL,
+    character_guid INT UNSIGNED NOT NULL,
+    account_id INT UNSIGNED NOT NULL,
+    preparation_epoch BIGINT UNSIGNED NOT NULL,
+    request_key VARBINARY(128) NOT NULL,
+    canonical_start VARBINARY(1024) NOT NULL,
+    intent_payload MEDIUMBLOB NOT NULL,
+    state TINYINT UNSIGNED NOT NULL,
+    recovery_at BIGINT UNSIGNED NULL,
+    recovery_audit VARBINARY(128) NULL,
+    PRIMARY KEY (allocation_domain,attempt_id),
+    KEY settlement_intent_pending (state,character_guid),
+    CHECK (allocation_domain>0 AND attempt_id>0 AND occurrence_sequence>0),
+    CHECK (character_guid>0 AND account_id>0 AND preparation_epoch>0),
+    CHECK (OCTET_LENGTH(request_key) BETWEEN 1 AND 128 AND OCTET_LENGTH(canonical_start) BETWEEN 1 AND 1024),
+    CHECK (OCTET_LENGTH(intent_payload) BETWEEN 1 AND 16384),
+    -- 2 means independently audited committed effect, not original ACK.
+    CHECK ((state IN (0,1) AND recovery_at IS NULL AND recovery_audit IS NULL) OR
+           (state=2 AND recovery_at IS NOT NULL AND recovery_at>0 AND recovery_audit IS NOT NULL
+             AND OCTET_LENGTH(recovery_audit) BETWEEN 1 AND 128))
+) ENGINE=InnoDB;
+

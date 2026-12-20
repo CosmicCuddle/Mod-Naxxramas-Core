@@ -2,11 +2,11 @@
 
 Owner: CosmicCuddle. **Development-only; not approved for production.**
 
-The adjacent `character_schema_candidate.sql` consolidates the exact four current disposable-harness schema definitions, with source pins and blob hashes. The legacy authorization and fresh-event observation tables are included in the validated consolidated DDL; runtime authority remains unverified. It deliberately lives outside `data/sql` until the runtime design, production preflight, updater compatibility and migration tests are complete.
+The adjacent `character_schema_candidate.sql` consolidates the exact six current disposable-harness schema definitions, with source pins and blob hashes. The legacy authorization and fresh-event observation tables are included in the validated consolidated DDL; runtime authority remains unverified. It deliberately lives outside `data/sql` until the runtime design, production preflight, updater compatibility and migration tests are complete.
 
 ## Scope and restrictions
 
-- 25 additive InnoDB table definitions. No fixture rows, balance changes, receipt commissioning, grants, backfill, deletes or drops.
+- 27 additive InnoDB table definitions. No fixture rows, balance changes, receipt commissioning, grants, backfill, deletes or drops.
 - Includes shared operation/active-slot/reference/travel/provenance/resolution tables and the current managed ownership/journal dependencies. The final release may narrow this set only after proving all runtime dependencies.
 - Existing `characters`, `character_settings`, `character_queststatus` and `character_queststatus_rewarded` are not altered.
 - The existing Vezrath display-name SQL remains separate.
@@ -16,7 +16,7 @@ The adjacent `character_schema_candidate.sql` consolidates the exact four curren
 ## Review and deployment gates
 
 1. Verify the final matched Core/IP/Character Services/Playerbots revisions and schema dependency inventory. Review the original production database schema through read-only inspection, not a guessed structure.
-2. Check that all 25 candidate names are absent; if any exist, stop and compare definitions, constraints and contents. Do not overwrite or drop them.
+2. Check that all 27 candidate names are absent; if any exist, stop and compare definitions, constraints and contents. Do not overwrite or drop them.
 3. Verify the candidate on a newly created disposable database using the exact supported server version, strict mode, keys and constraints. Test interrupted DDL, safe restart/refusal, updater bookkeeping and schema presence checks.
 4. Resolve first-use and legacy receipt commissioning separately. Missing, malformed or ambiguous receipts remain unknown; no blanket unpaid receipt creation or automatic refunds.
 5. Complete actual gameplay, reference provenance, writer exclusion, owner reconciliation and restart recovery. The schema does not provide these by itself.
@@ -62,3 +62,11 @@ The previously validated 19-table package is unchanged byte-for-byte in its orig
 
 ## Forward-only trust replacement (2026-12-19)
 DEV-00 #61 decision 7876441987 authorizes the six-table alternative in a fresh disposable environment only. IP `c6b067b104d1e212366eb7303486b599b4540078` blob `52bd3b7935282a10f88bd2a05ee7f88bc2f9ae4f` passed isolated MySQL workflow #50553184677. The original 19-table package remains byte-identical in its source sections; replace the prior two-table natural definitions with the exact six-table candidate, for 25 total. This is a pre-adoption review alternative, not a migration of an existing two-table deployment. Preflight recognizes all six names and trust/natural FK namespaces. Synthetic cross-package checks must pass before further acceptance. Actual generation lifecycle, canonical origin, exact protected save, administrative gates, reader and quote integration, external restore domain registry and gameplay remain outstanding. No production updater, activation, backfill, real commissioning or automatic grant. Historical 19/21-table records are not proof of the 25-table package.
+
+## Retained allocation and settlement intent integration (2026-12-20)
+
+The previous 25 table definitions are preserved verbatim. The two tested Core DDL definitions at `e6924eafd68094d06aee595b8c43e567a7eb868d` are appended verbatim: allocation blob `7d303ce6b1826dab2f7751ca6735321a88f81df6`, settlement blob `54f4c8d54ae3bd834c5f39733cc3c3c3dff8e2c0`. Runtime disposable workflow #50692361753 passed both audited recovery paths; the consolidated 27-table package requires its own fresh migration validation.
+
+State 0 is unresolved; state 1 is reserved for original acknowledged execution; state 2 records an independently audited recovery disposition (allocation: exact uncredited abort; settlement: exact already committed effect). A state-2 row is not a reconstructed acknowledgement, and missing/ambiguous outcomes remain blocked. The retained payload, owner and original identities must never be discarded. Runtime accounts must not receive DELETE privilege on either intent table. No automatic clearance, retry, seed, receipt backfill or activation.
+
+Preflight covers both new table names and triggers. The isolated runner verifies all 27 empty tables, both retained-intent CHECK/unique constraints, partial-schema collisions, and earlier base-table and individual receipt fixture tests. Root-only synthetic fixture cleanup is not a recovery mechanism. This is still a review package outside the updater: verify actual installed schema, deployment tuple, external writer exclusion, privilege policy, recovery runbook, backup/restore and actual gameplay before promotion. Do not treat a fresh-schema test as an upgrade plan for a partially installed or existing schema. No production migration is authorized.

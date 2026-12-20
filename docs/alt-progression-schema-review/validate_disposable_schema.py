@@ -21,10 +21,10 @@ preflight = (directory / "schema_preflight.sql").read_text()
 def statements(text):
     return [s.strip() for s in re.sub(r"^\s*--[^\n]*$", "", text, flags=re.M).split(";") if s.strip()]
 names = re.findall(r"^CREATE TABLE (\w+) \(", ddl, re.M)
-assert len(names) == len(set(names)) == 25
+assert len(names) == len(set(names)) == 27
 create = statements(ddl)
 queries = statements(preflight)
-assert len(create) == 25 and len(queries) == 8
+assert len(create) == 27 and len(queries) == 8
 assert all(s.startswith("CREATE TABLE ") and "IF NOT EXISTS" not in s for s in create)
 subprocess.run(["sudo","systemctl","start","mysql"],check=True)
 root = ["sudo","mysql","--no-defaults","--protocol=socket","--socket=/var/run/mysqld/mysqld.sock","-uroot"]
@@ -81,7 +81,7 @@ print("PASS partial migration collision and refusal",flush=True)
 # Apply the exact consolidated package once. No fixtures or seed rows.
 sql(ddl,clean)
 listed=sql(queries[1],clean).splitlines()
-assert len(listed)==25 and {r.split("\t")[0] for r in listed}==set(names)
+assert len(listed)==27 and {r.split("\t")[0] for r in listed}==set(names)
 assert all(r.split("\t")[1:]==["BASE TABLE","InnoDB"] for r in listed)
 assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in names)
 # Prove actual CHECK, FK and unique-key enforcement with rejected statements.
@@ -94,7 +94,7 @@ sql("DELETE FROM ip_alt_reference WHERE buyer_guid=22001",clean)
 assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in names)
 assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in ("characters","character_settings","character_queststatus","character_queststatus_rewarded"))
 sql(ddl,clean,error=1050)
-assert len(sql(queries[1],clean).splitlines())==25
+assert len(sql(queries[1],clean).splitlines())==27
 # Focused six-table fixture already passed 50553184677. Only verify
 # cross-package coexistence and partial-DDL detection here.
 sql("INSERT INTO ip_alt_natural_authority(character_guid,account_id,generation,revision,revoked) VALUES (22002,1,1,1,0)",clean,error=1452)
@@ -107,9 +107,40 @@ assert sql("SELECT COUNT(*) FROM ip_alt_natural_event",clean)=="0"
 sql("DELETE FROM ip_alt_trust_generation WHERE generation=1; DELETE FROM ip_alt_trust_scope WHERE scope_id IN (1,22002)",clean)
 assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in names)
 # A partial trust-scope table must be detected before any DDL is attempted.
-sql(create[-6]+";",partial)
+sql(create[names.index("ip_alt_trust_scope")]+";",partial)
 assert {r.split("\t")[0] for r in sql(queries[1],partial).splitlines()}=={names[0],"ip_alt_trust_scope"}
-print("PASS exact 25-table schema, forward trust owner FK, empty authority, CHECK/FK/unique enforcement, collision refusal; no character data or seeds",flush=True)
+# Both retained-intent tables must coexist with the full package.
+# No FK to a potentially missing effect: the write-ahead record must
+# survive even when no occurrence/attempt was allocated or committed.
+for table, columns, values in (
+    ("ip_alt_allocation_intent",
+     "allocation_domain,request_key,canonical_start,character_guid,account_id,preparation_epoch,intent_payload,state",
+     "91,'schema-review-allocation','schema-review-start',22002,1,7,'synthetic-only',0"),
+    ("ip_alt_settlement_intent",
+     "allocation_domain,attempt_id,occurrence_sequence,character_guid,account_id,preparation_epoch,request_key,canonical_start,intent_payload,state",
+     "91,9991,9992,22002,1,7,'schema-review-settlement','schema-review-start','synthetic-only',0"),
+):
+    assert not sql("SELECT * FROM "+table,clean)
+    sql("INSERT INTO "+table+"("+columns+") VALUES ("+values+")",clean)
+    sql("INSERT INTO "+table+"("+columns+") VALUES ("+values+")",clean,error=1062)
+    sql("UPDATE "+table+" SET state=2",clean,error=3819)
+    sql("UPDATE "+table+" SET recovery_at=100,recovery_audit='audit'",clean,error=3819)
+    sql("UPDATE "+table+" SET state=255",clean,error=3819)
+    if table=="ip_alt_allocation_intent":
+        sql("UPDATE "+table+" SET state=1",clean,error=3819)
+        sql("UPDATE "+table+" SET state=2,recovery_at=100,recovery_audit='audit'",clean,error=3819)
+        sql("UPDATE "+table+" SET state=2,recovery_at=100,recovery_audit='',occurrence_sequence=9992,attempt_id=9991",clean,error=3819)
+        sql("UPDATE "+table+" SET state=2,recovery_at=100,recovery_audit='audit',occurrence_sequence=9992,attempt_id=9991",clean)
+    else:
+        sql("UPDATE "+table+" SET state=2,recovery_at=100,recovery_audit=''",clean,error=3819)
+        sql("UPDATE "+table+" SET state=2,recovery_at=100,recovery_audit='audit'",clean)
+    assert sql("SELECT state,recovery_at,HEX(recovery_audit) FROM "+table,clean)=="2\t100\t6175646974"
+    # Fixture-only cleanup by hosted root; not a runtime recovery API.
+    sql("DELETE FROM "+table,clean)
+    sql(create[names.index(table)]+";",partial)
+assert {r.split("\t")[0] for r in sql(queries[1],partial).splitlines()}=={names[0],"ip_alt_trust_scope","ip_alt_allocation_intent","ip_alt_settlement_intent"}
+assert all(sql("SELECT COUNT(*) FROM "+n,clean)=="0" for n in names)
+print("PASS exact 27-table schema, retained intent constraints, partial collision refusal, empty authority, CHECK/FK/unique enforcement; no character data or seeds",flush=True)
 
 # Synthetic-only commissioning acceptance. No actual character names or
 # records are copied, no disposition of the owner's legacy cohort.
