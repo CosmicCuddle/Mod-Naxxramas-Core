@@ -133,5 +133,70 @@ def run(core, naxx):
     execute("script name collision","INSERT INTO spell_script_names VALUES(555,'"+NAME+"');",(25,1,0))
     print("RFC_NATIVE_MYSQL_PASS scenarios=9; exact row readback and rollback; no deployment")
 
+    # Joint transaction rehearsal: abort the ENTIRE content change if any
+    # independent guard fails. A temporary procedure belongs only to this
+    # disposable fixture. There is deliberately no production commit path.
+    procedure = """DELIMITER //
+CREATE PROCEDURE rfc_fixture_atomic()
+BEGIN
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        SELECT 'OUTCOME',0;
+    END;
+    START TRANSACTION;
+""" + insert + """
+    IF ROW_COUNT() <> 25 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='item guard refused';
+    END IF;
+""" + statement(BEFORE,AFTER) + """
+    IF ROW_COUNT() <> 1 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Cuffs guard refused';
+    END IF;
+""" + binding + """
+    IF ROW_COUNT() <> 3 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='binding guard refused';
+    END IF;
+""" + snapshot("STAGED") + """
+    ROLLBACK;
+    SELECT 'OUTCOME',1;
+END//
+DELIMITER ;
+"""
+    mysql(procedure)
+    def atomic_case(label, setup, cleanup, accepted):
+        # Committed baseline fixtures in this disposable DB only.
+        mysql(setup)
+        baseline=mysql(snapshot("BASELINE"))
+        got={}
+        for line in mysql("SET SESSION sql_mode='STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION';\nCALL rfc_fixture_atomic();\n"+snapshot("FINAL")):
+            key,value=line.split("\t",1)
+            got.setdefault(key,[]).append(json.loads(value))
+        assert got.get("OUTCOME")==[int(accepted)],label
+        restored = [line.replace("BASELINE_", "FINAL_", 1) for line in baseline]
+        # Compare native JSON values, including the exact preimage rows.
+        expected={}
+        for line in restored:
+            key,value=line.split("\t",1)
+            expected.setdefault(key,[]).append(json.loads(value))
+        for key in ("FINAL_ITEM","FINAL_BIND"):
+            assert got.get(key,[])==expected.get(key,[]),label
+        if accepted:
+            assert got.get("STAGED_ITEM")==[[AFTER[k] for k in boss.COLUMNS]]+[[r[k] for k in boss.COLUMNS] for r in rows],label
+            assert got.get("STAGED_BIND")==BINDINGS,label
+        else:
+            assert "STAGED_ITEM" not in got and "STAGED_BIND" not in got,label
+        mysql(cleanup)
+        assert mysql(snapshot("BASELINE"))==initial,label
+        print("RFC_MYSQL_ATOMIC_CASE_PASS",label,accepted,flush=True)
+    initial=mysql(snapshot("BASELINE"))
+    atomic_case("clean complete rehearsal","SELECT 1;","SELECT 1;",True)
+    atomic_case("item collision","INSERT INTO item_template(entry,name) VALUES(102012,'Fixture collision');","DELETE FROM item_template WHERE entry=102012;",False)
+    atomic_case("Cuffs drift after items staged","UPDATE item_template SET SellPrice=209 WHERE entry=14148;","UPDATE item_template SET SellPrice=208 WHERE entry=14148;",False)
+    atomic_case("binding collision after items and Cuffs staged","INSERT INTO spell_script_names VALUES(90104,'fixture_other');","DELETE FROM spell_script_names WHERE spell_id=90104 AND ScriptName='fixture_other';",False)
+    mysql("DROP PROCEDURE rfc_fixture_atomic;")
+    print("RFC_NATIVE_MYSQL_ATOMIC_PASS scenarios=4; full rollback even on late refusal; no content commit")
+
+
 if __name__=="__main__":
     run(Path(sys.argv[1]),Path(sys.argv[2]))
