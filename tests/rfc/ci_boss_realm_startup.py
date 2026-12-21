@@ -89,29 +89,50 @@ common.update({"SourceDirectory": '"' + str(core) + '"', "LogsDir": '"' + str(lo
 dbconf = etc / "dbimport.conf"
 configure(core / "src/tools/dbimport/dbimport.conf.dist", dbconf,
           dict(common, **{"Updates.AllowedModules": '"all"'}))
-# The existing PLR migration requires owner-specific data and intentionally
-# refused the fresh baseline (run 50888147605). Preserve its exact bytes,
-# exclude only this one file from the temporary checkout's updater discovery,
-# and restore it immediately after import. Never edit the migration or mark it applied.
-plr = core / "modules/mod-naxxramas-core/data/sql/db-world/2026_12_15_00_plr_quest_chain.sql"
-assert plr.is_file() and not plr.is_symlink()
-plr_bytes = plr.read_bytes()
-plr_blob = hashlib.sha1(b"blob " + str(len(plr_bytes)).encode() + b"\0" + plr_bytes).hexdigest()
-assert plr_blob == "c353660fc31fb1eb6a66b6b9d2983af2f7980e35"
-held = realm / "excluded-plr-migration.sql"
+# PLR is an owner-preimage migration chain, not an RFC dependency.
+# All eight migrations depend on the initial guarded quest installation.
+# Exclude the complete, exact chain from this disposable RFC fixture only.
+# Restore every byte afterwards; never mark an excluded migration applied.
+plr_dir = core / "modules/mod-naxxramas-core/data/sql/db-world"
+plr_expected = {
+    "2026_12_15_00_plr_quest_chain.sql": "c353660fc31fb1eb6a66b6b9d2983af2f7980e35",
+    "2026_12_15_01_plr_optional_breadcrumb.sql": "7b685193ca3c4197bd5f8ea8813a796a376900ec",
+    "2026_12_15_02_plr_quest_title.sql": "d25b2902cdcaac6a317105daa3ba225badb8690f",
+    "2026_12_15_03_plr_preparations_dialogue.sql": "e218ba6c1d5eb0ddbbc069944e139d87f42d8fa5",
+    "2026_12_15_04_plr_playthrough_polish.sql": "98249e2387d2a6826f3eef89a86f54d45b71a4fd",
+    "2026_12_15_05_plr_quest_sort.sql": "1864c8a473d187f2f1d12cf0d7ddcd61337f14ea",
+    "2026_12_15_06_plr_ancestral_ritual.sql": "89b511be852cb155b1858dd68a7ac66a7b26865f",
+    "2026_12_15_07_plr_regional_dialogue_gate.sql": "602072ce37dd2ae1d0be9793a3f5c54df87552c3",
+}
+assert {p.name for p in plr_dir.glob("*_plr_*.sql")} == set(plr_expected)
+held = realm / "excluded-plr"
 assert not held.exists()
-plr.rename(held)
-print("RFC_FIXTURE_EXCLUSION PLR owner-preimage migration only; full stack compatibility untested", flush=True)
+originals = {}
+for name, expected in plr_expected.items():
+    src = plr_dir / name
+    assert src.is_file() and not src.is_symlink()
+    raw = src.read_bytes()
+    assert hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest() == expected
+    originals[name] = raw
+held.mkdir(exist_ok=False)
+moved = []
+print("RFC_FIXTURE_EXCLUSION PLR migrations 00-07; full stack compatibility untested", flush=True)
 try:
+    for name in originals:
+        (plr_dir / name).rename(held / name)
+        moved.append(name)
     with (logs / "dbimport.stdout").open("w") as output:
         subprocess.run([str(executable("dbimport")), "-c", str(dbconf)], cwd=realm,
                        stdout=output, stderr=subprocess.STDOUT, env=env, check=True, timeout=1800)
 finally:
-    assert not plr.exists()
-    held.rename(plr)
-    assert plr.read_bytes() == plr_bytes
-assert mysql("SELECT COUNT(*) FROM updates WHERE name='2026_12_15_00_plr_quest_chain.sql';", schemas[1]) == "0"
-print("RFC_DISPOSABLE_DBIMPORT_PASS; PLR migration restored and not marked applied", flush=True)
+    for name in reversed(moved):
+        assert not (plr_dir / name).exists()
+        (held / name).rename(plr_dir / name)
+    assert all((plr_dir / name).read_bytes() == raw for name, raw in originals.items())
+    held.rmdir()
+assert mysql("SELECT COUNT(*) FROM updates WHERE name IN (" +
+             ",".join("'" + name + "'" for name in originals) + ");", schemas[1]) == "0"
+print("RFC_DISPOSABLE_DBIMPORT_PASS; all eight PLR files restored; none marked applied", flush=True)
 # Fresh disposable data only. The standard Cuffs record differs from the
 # owner's reviewed preimage, so deliberately seed that preimage in this fixture.
 # Never use this seed or commit against installed data.
