@@ -1,16 +1,18 @@
 // CosmicCuddle — isolated RFC native compile review only.
 // Recursively collected by the existing module CMake source collection.
-// Deliberately not called by Addmod_naxxramas_coreScripts or any startup hook.
+// No registration, constructor call or startup hook.
 #include "RfcBossLootProvider.h"
+#include <type_traits>
 
 namespace Naxxramas::Rfc
 {
-// Keep the real provider constructor, vtable and read-only preflight in a
-// native translation unit so the compiler checks the actual core interfaces.
-// This function is never called in this review candidate.
-void CompileBossLootProviderForReviewOnly()
+static_assert(std::is_base_of_v<MiscScript, BossLootProvider>);
+static_assert(std::is_constructible_v<BossLootProvider, Activation>);
+
+// Compile against real native headers. This read-only function has no caller;
+// no asset readiness is inferred and no provider is constructed.
+bool CompileBossLootProviderForReviewOnly()
 {
-    (void)BossLootProvider::CheckLoadedBossData();
-    (void)new BossLootProvider(Activation{});
+    return BossLootProvider::CheckLoadedBossData();
 }
 }
