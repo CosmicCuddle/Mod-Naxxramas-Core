@@ -53,7 +53,9 @@ def make_rows(catalogue, dbc_dir):
             row['spellppmRate_1'] = float(item['ppm'])
             if role in (90111,90112,90113):
                 row['spellcooldown_1'] = 300000
-                # Shared cooldown category unresolved: this is NOT deployable SQL.
+                # Provisional family category; verify installed data and client before deployment.
+                row['spellcategory_1'] = 65000
+                row['spellcategorycooldown_1'] = 300000
         if item_id == 102011:
             row['description'] = 'An ember that refuses to extinguish.'
         rows.append(row)
@@ -78,9 +80,10 @@ def insert_statement(rows):
     for i,row in enumerate(rows):
         selects.append('SELECT ' + ', '.join(literal(row[col]) + (f' AS `{col}`' if i == 0 else '') for col in COLUMNS))
     names = ', '.join(literal(row['name']) for row in rows)
+    category_collision = ' OR '.join(f'`spellcategory_{i}` = 65000' for i in range(1,6))
     return (f'INSERT INTO `item_template` ({cols})\nSELECT candidate.* FROM (\n' + '\nUNION ALL\n'.join(selects)
             + '\n) AS candidate\nCROSS JOIN (SELECT COUNT(*) AS conflicts FROM `item_template`\n'
-            + f' WHERE `entry` BETWEEN 102000 AND 102024 OR `name` IN ({names})) AS guard\nWHERE guard.conflicts = 0;')
+            + f' WHERE `entry` BETWEEN 102000 AND 102024 OR `name` IN ({names}) OR {category_collision}) AS guard\nWHERE guard.conflicts = 0;')
 
 
 if __name__ == '__main__':
@@ -89,6 +92,6 @@ if __name__ == '__main__':
     parser.add_argument('--dbc-dir', type=Path, required=True)
     args = parser.parse_args()
     rows = make_rows(args.catalogue, args.dbc_dir)
-    print('-- FIXTURE REVIEW ONLY. DO NOT RUN ON A LIVE SERVER.\n-- Effect IDs and shared horn cooldown are incomplete. No COMMIT permitted.\nSTART TRANSACTION;')
+    print('-- FIXTURE REVIEW ONLY. DO NOT RUN ON A LIVE SERVER.\n-- Weapon effects and provisional horn category are not release-validated. No COMMIT permitted.\nSTART TRANSACTION;')
     print(insert_statement(rows))
     print('SELECT ROW_COUNT() AS inserted_fixture_rows;\nROLLBACK;')
