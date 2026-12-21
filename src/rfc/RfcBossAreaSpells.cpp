@@ -1,6 +1,6 @@
 // CosmicCuddle — RFC area-proc candidate. Requires the matching three
 // Spell.dbc definitions and reviewed spell_script_names bindings.
-// Deliberately not registered in the module loader yet.
+// Loader registration alone does not bind these spells.
 #include "Item.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -17,7 +17,7 @@ class spell_naxx_rfc_boss_area_proc : public SpellScript
 {
     PrepareSpellScript(spell_naxx_rfc_boss_area_proc);
 
-    bool CorrectWeapon() 
+    bool CorrectWeapon()
     {
         Item const* item = GetCastItem();
         if (!item || !GetCaster() || !GetCaster()->IsPlayer())
