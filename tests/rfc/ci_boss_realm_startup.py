@@ -89,9 +89,29 @@ common.update({"SourceDirectory": '"' + str(core) + '"', "LogsDir": '"' + str(lo
 dbconf = etc / "dbimport.conf"
 configure(core / "src/tools/dbimport/dbimport.conf.dist", dbconf,
           dict(common, **{"Updates.AllowedModules": '"all"'}))
-with (logs / "dbimport.stdout").open("w") as output:
-    subprocess.run([str(executable("dbimport")), "-c", str(dbconf)], cwd=realm,
-                   stdout=output, stderr=subprocess.STDOUT, env=env, check=True, timeout=1800)
+# The existing PLR migration requires owner-specific data and intentionally
+# refused the fresh baseline (run 50888147605). Preserve its exact bytes,
+# exclude only this one file from the temporary checkout's updater discovery,
+# and restore it immediately after import. Never edit the migration or mark it applied.
+plr = core / "modules/mod-naxxramas-core/data/sql/db-world/2026_12_15_00_plr_quest_chain.sql"
+assert plr.is_file() and not plr.is_symlink()
+plr_bytes = plr.read_bytes()
+plr_blob = hashlib.sha1(b"blob " + str(len(plr_bytes)).encode() + b"\0" + plr_bytes).hexdigest()
+assert plr_blob == "c353660fc31fb1eb6a66b6b9d2983af2f7980e35"
+held = realm / "excluded-plr-migration.sql"
+assert not held.exists()
+plr.rename(held)
+print("RFC_FIXTURE_EXCLUSION PLR owner-preimage migration only; full stack compatibility untested", flush=True)
+try:
+    with (logs / "dbimport.stdout").open("w") as output:
+        subprocess.run([str(executable("dbimport")), "-c", str(dbconf)], cwd=realm,
+                       stdout=output, stderr=subprocess.STDOUT, env=env, check=True, timeout=1800)
+finally:
+    assert not plr.exists()
+    held.rename(plr)
+    assert plr.read_bytes() == plr_bytes
+assert mysql("SELECT COUNT(*) FROM updates WHERE name='2026_12_15_00_plr_quest_chain.sql';", schemas[1]) == "0"
+print("RFC_DISPOSABLE_DBIMPORT_PASS; PLR migration restored and not marked applied", flush=True)
 # Fresh disposable data only. The standard Cuffs record differs from the
 # owner's reviewed preimage, so deliberately seed that preimage in this fixture.
 # Never use this seed or commit against installed data.
@@ -164,6 +184,11 @@ for name, src in module_files.items():
     configure(src, dest, selected)
 assert any("playerbots" in k.lower() for k in module_files)
 assert any("naxxramas_core" in k.lower() for k in module_files)
+# Build the expensive target only after import and the exact RFC seed pass.
+# This runner is disposable; the previous binary was not retained.
+subprocess.run(["cmake", "--build", str(build), "--target", "worldserver", "-j4"],
+               cwd=root, env=env, check=True, timeout=10800)
+assert_no_characters()
 out = logs / "worldserver.stdout"
 with out.open("w") as stream:
     # The core console appender uses stdio without fflush; redirected stdout
@@ -193,7 +218,7 @@ with out.open("w") as stream:
                 break
             time.sleep(5)
         else:
-            raise RuntimeError("Timed out waiting for world and challenge startup")
+            raise RuntimeError("Timed out waiting for world and RFC fixture startup")
     finally:
         if proc.poll() is None:
             proc.send_signal(signal.SIGINT)
