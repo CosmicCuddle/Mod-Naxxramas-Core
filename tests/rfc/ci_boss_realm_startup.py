@@ -172,10 +172,11 @@ mysql(fixture,world_schema)
 assert mysql("SELECT COUNT(*) FROM item_template WHERE entry BETWEEN 102000 AND 102024;",world_schema)=="25"
 assert mysql("SELECT COUNT(*) FROM spell_script_names WHERE spell_id IN (90100,90101,90104) AND ScriptName='spell_naxx_rfc_boss_area_proc';",world_schema)=="3"
 def assert_no_characters():
-    assert mysql("SELECT COUNT(*) FROM characters;",schemas[2])=="0"
+    count = mysql("SELECT COUNT(*) FROM characters;",schemas[2])
+    assert count == "0", "Unexpected character rows in empty disposable fixture: " + count
 print("RFC_DISPOSABLE_SQL_SEED_PASS items=25 Cuffs=1 bindings=3",flush=True)
-# Explicit, local-only test realm, no manual account creation or random-bot autologin.
-# Playerbots may initialize its own synthetic AddClass account pool.
+# Explicit, local-only test realm: no manual account creation, no random-bot
+# autologin, and no AddClass pool. Playerbots still initializes its caches.
 mysql("UPDATE realmlist SET name='Naxx RFC CI',address='127.0.0.1',localAddress='127.0.0.1',port=18085 WHERE id=1;", schemas[0])
 assert mysql("SELECT COUNT(*) FROM realmlist WHERE id=1 AND port=18085;", schemas[0]) == "1"
 module_files = {}
@@ -200,8 +201,14 @@ for name, src in module_files.items():
     options = {"PlayerbotsDatabaseInfo": connections["PlayerbotsDatabaseInfo"],
                "Playerbots.Enabled": "1", "Playerbots.RandomBotAutologin": "0",
                "Playerbots.MinRandomBots": "0", "Playerbots.MaxRandomBots": "0",
-               "Playerbots.RandomBotAccountCount": "0"}
+               "Playerbots.RandomBotAccountCount": "0",
+               "Playerbots.AddClassAccountPoolSize": "0",
+               "Playerbots.AddClassCommand": "0",
+               "Playerbots.BotAutologin": "0"}
     selected = {k: v for k, v in options.items() if re.search(r"(?m)^[ \t]*" + re.escape(k) + r"[ \t]*=", raw)}
+    if "playerbots" in name.lower():
+        assert {"Playerbots.AddClassAccountPoolSize", "Playerbots.AddClassCommand",
+                "Playerbots.RandomBotAccountCount", "Playerbots.RandomBotAutologin"}.issubset(selected), "Missing pinned Playerbots controls"
     configure(src, dest, selected)
 assert any("playerbots" in k.lower() for k in module_files)
 assert any("naxxramas_core" in k.lower() for k in module_files)
@@ -226,7 +233,7 @@ with out.open("w") as stream:
             server_log = logs / "Server.log"
             if server_log.is_file():
                 log += "\n" + server_log.read_text(errors="replace")
-            if "(worldserver-daemon) ready..." in log and "RFC_NATIVE_LOADED_FIXTURE_PASS items=25 spells=12 bindings=3" in log:
+            if "(worldserver-daemon) ready..." in log and "RFC_NATIVE_LOADED_FIXTURE_PASS items=25 spells=12 bindings=3" in log and "RFC_NATIVE_LOOT_STORAGE_FIXTURE_PASS storage_cases=98 group_cases=6" in log:
                 time.sleep(10)
                 if proc.poll() is not None:
                     raise RuntimeError("Worldserver exited after startup")
