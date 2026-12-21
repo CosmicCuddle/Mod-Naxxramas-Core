@@ -465,3 +465,11 @@ NaxxramasCore.FeralWeaponScaling.WotLK = 0.5
 # 0 = original flat scaling; 1 = gradual scaling. Native FAP is unchanged.
 # Later era coefficients are unchanged. Restart required; no hot reload.
 NaxxramasCore.FeralWeaponScaling.LevelCurve.Enabled = 0
+
+#####################################
+# Ragefire Chasm boss loot — isolated development audit
+#####################################
+# Read-only loaded-data check at startup. No item, loot, or DB modifications.
+# This setting never enables the RFC replacement provider in this candidate.
+# 0 = no audit (default); 1 = report loaded-data readiness once at startup.
+NaxxramasCore.RFC.BossLoot.ReadinessAudit = 0
