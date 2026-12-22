@@ -23,7 +23,7 @@ def run(core, naxx):
                  extract((naxx/"docs/rfc/stage2/boss-area-bindings.fixture.sql").read_bytes()))
     print("RFC_MAINTENANCE_SEED_SHA256", hashlib.sha256(sql.encode()).hexdigest(), flush=True)
     baseline = f.mysql(f.snapshot("ROW"))
-    backup = "SET @rfc_stage2_verified_backup='/root/CosmicCuddle-Backups/Pre-RFC-Stage2-2026-12-22_11-00-00';\n"
+    backup = "SET @rfc_stage2_verified_backup='/root/CosmicCuddle-Backups/Pre-CharacterServices-2026-12-22_12-37-44';\n"
     consent = "SET @rfc_stage2_maintenance_confirmation='" + TOKEN + "';\n"
     confirmed = consent + backup
     routine_count = "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='acore_world' AND ROUTINE_NAME='rfc_stage2_maintenance_seed';"
@@ -44,6 +44,7 @@ def run(core, naxx):
     refuse("missing maintenance approval", prefix=backup)
     refuse("missing backup attestation", prefix=consent)
     refuse("wrong backup folder", prefix=consent+"SET @rfc_stage2_verified_backup='/tmp/wrong';\n")
+    refuse("different earlier backup", prefix=consent+"SET @rfc_stage2_verified_backup='/root/CosmicCuddle-Backups/Pre-CharacterServices-2026-12-22_12-37-45';\n")
     refuse("preserved legacy drift", "UPDATE item_template SET Quality=3 WHERE entry=14145;", "UPDATE item_template SET Quality=2 WHERE entry=14145;")
     refuse("late binding collision", "INSERT INTO spell_script_names VALUES(90104,'fixture_other');", "DELETE FROM spell_script_names WHERE spell_id=90104;")
     refuse("Cuffs drift", "UPDATE item_template SET SellPrice=209 WHERE entry=14148;", "UPDATE item_template SET SellPrice=208 WHERE entry=14148;")
@@ -61,7 +62,7 @@ def run(core, naxx):
     print("RFC_MAINTENANCE_COMMIT_PASS exact 25 items, Cuffs, three bindings, five original rows unchanged", flush=True)
     refuse("committed replay")
     assert f.mysql(f.snapshot("ROW")) == actual
-    print("RFC_MAINTENANCE_SEED_PASS scenarios=10; synthetic backup attestation; disposable MySQL only", flush=True)
+    print("RFC_MAINTENANCE_SEED_PASS scenarios=11; synthetic backup attestation; disposable MySQL only", flush=True)
 
 if __name__ == "__main__":
     run(Path(sys.argv[1]), Path(sys.argv[2]))
