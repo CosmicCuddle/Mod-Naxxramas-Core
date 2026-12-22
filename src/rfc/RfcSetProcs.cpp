@@ -28,8 +28,7 @@ EventKind Classify(Player* player, ProcEventInfo& event, uint32 listener)
     Unit* target = event.GetActionTarget();
     if (!player || !player->IsAlive() || event.GetActor() != player ||
         !target || !target->IsAlive() ||
-        event.GetTriggerAuraSpell() ||
-        event.GetSpellPhaseMask() != PROC_SPELL_PHASE_HIT)
+        event.GetTriggerAuraSpell())
         return EventKind::None;
 
     uint32 const hits = event.GetHitMask();
@@ -47,6 +46,11 @@ EventKind Classify(Player* player, ProcEventInfo& event, uint32 listener)
         return EventKind::None;
 
     uint32 const types = event.GetTypeMask();
+    // Native CalcDamageInfo auto-swing dispatch uses phase/type zero.
+    if (cast ? event.GetSpellPhaseMask() != PROC_SPELL_PHASE_HIT :
+        (listener != Fury || !(types & PROC_FLAG_DONE_MELEE_AUTO_ATTACK) || event.GetSpellInfo() ||
+         (event.GetSpellPhaseMask() != PROC_SPELL_PHASE_NONE && event.GetSpellPhaseMask() != PROC_SPELL_PHASE_HIT)))
+        return EventKind::None;
     if (types & PROC_FLAG_DONE_PERIODIC)
         return EventKind::None;
 
