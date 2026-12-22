@@ -46,8 +46,15 @@ class RfcSetLootProvider final : public MiscScript
 {
 public:
     explicit RfcSetLootProvider(bool enabled)
-        : MiscScript("Naxxramas_RfcSetLootProvider", {MISCHOOK_BUILD_CREATURE_DEATH_LOOT_PLANS}),
+        : MiscScript("Naxxramas_RfcSetLootProvider", {MISCHOOK_BUILD_CREATURE_DEATH_LOOT_PLANS, MISCHOOK_CAN_ROLL_CREATURE_FIXED_RATE_ITEM}),
           _enabled(enabled) { }
+
+    bool CanRollCreatureFixedRateItem(uint32 itemId, bool authorizedRow) override
+    {
+        // Reserved Stage 3 IDs cannot fall back to generic creature loot.
+        // No changes to unrelated items or non-creature stores.
+        return itemId < 102025 || itemId > 102034 || (_enabled && authorizedRow);
+    }
 
     void BuildCreatureDeathLootPlans(Creature const* source, Player const* owner,
         uint32 lootId, uint16 lootMode,
