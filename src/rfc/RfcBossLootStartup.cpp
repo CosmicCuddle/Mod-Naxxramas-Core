@@ -6,7 +6,7 @@
 #include "RfcBossLootProvider.h"
 
 void AddRfcBossAreaSpellScripts();
-void AddRfcSetLootScripts(bool enabled);
+void AddRfcSetLootScripts(bool enabled, bool remainingEnabled);
 void AddRfcSetProcScripts();
 
 void AddRfcBossLootReviewScripts()
@@ -14,6 +14,7 @@ void AddRfcBossLootReviewScripts()
     new Naxxramas::Rfc::BossLootProvider(Naxxramas::Rfc::Activation{true, true});
     AddRfcBossAreaSpellScripts();
     // Matched owner playtest only; exact native row and asset guards remain.
-    AddRfcSetLootScripts(true);
+    // Preserve installed Stage 3; remaining loot is not yet approved for activation.
+    AddRfcSetLootScripts(true, false);
     AddRfcSetProcScripts();
 }
