@@ -1,4 +1,4 @@
-// CosmicCuddle — OWNER-APPROVED PRIVATE STAGE 2 LOOT PLAYTEST ONLY.
+// CosmicCuddle — OWNER-APPROVED PRIVATE STAGE 2/3 PLAYTEST ONLY.
 // Never merge this activation into a stable release.
 // Operator must verify the fresh backup, matched DBCs, SQL and installed
 // source before starting this build. These booleans represent that approval,
@@ -13,8 +13,7 @@ void AddRfcBossLootReviewScripts()
 {
     new Naxxramas::Rfc::BossLootProvider(Naxxramas::Rfc::Activation{true, true});
     AddRfcBossAreaSpellScripts();
-    // Stage 3 assets and SQL are still review candidates. Keep rate offers
-    // disabled until the complete matched package is approved for testing.
-    AddRfcSetLootScripts(false);
+    // Matched owner playtest only; exact native row and asset guards remain.
+    AddRfcSetLootScripts(true);
     AddRfcSetProcScripts();
 }
