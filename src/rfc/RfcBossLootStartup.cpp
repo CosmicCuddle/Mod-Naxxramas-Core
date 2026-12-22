@@ -1,12 +1,14 @@
-// CosmicCuddle — RFC boss loot registration, isolated development.
-// Keep replacement disabled until the content and gameplay gates are accepted.
+// CosmicCuddle — OWNER-APPROVED PRIVATE STAGE 2 LOOT PLAYTEST ONLY.
+// Never merge this activation into a stable release.
+// Operator must verify the fresh backup, matched DBCs, SQL and installed
+// source before starting this build. These booleans represent that approval,
+// not an automated claim that the assets or gameplay have been validated.
 #include "RfcBossLootProvider.h"
 
 void AddRfcBossAreaSpellScripts();
 
 void AddRfcBossLootReviewScripts()
 {
-    new Naxxramas::Rfc::BossLootProvider(Naxxramas::Rfc::Activation{});
-    // No spell is bound until the reviewed world SQL is installed.
+    new Naxxramas::Rfc::BossLootProvider(Naxxramas::Rfc::Activation{true, true});
     AddRfcBossAreaSpellScripts();
 }
