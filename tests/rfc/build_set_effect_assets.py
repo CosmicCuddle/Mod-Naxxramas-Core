@@ -35,7 +35,9 @@ def build(partial, originals, out):
         if not passive:
             a[5], a[6], a[7], a[8] = 128, 0x20000000, 0x20010000, 0x800000
         a[16] = 2 if external else 0
-        a[213] = 1 if external else 0
+        # Native damage-class NONE keeps base healing without caster scaling
+        # (assuming no spell_bonus_data override). Normal recipient pct mods remain.
+        a[213] = 1 if external and id != 90122 else 0
         for i,(effect, amount, target, aura, misc) in enumerate(effects):
             a[71+i], a[74+i], a[80+i], a[86+i], a[95+i], a[110+i] = effect, 1, (amount-1)&0xffffffff, target, aura, misc
         a[131:134] = index[visual][131:134]
