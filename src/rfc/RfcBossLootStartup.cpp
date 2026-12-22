@@ -6,9 +6,15 @@
 #include "RfcBossLootProvider.h"
 
 void AddRfcBossAreaSpellScripts();
+void AddRfcSetLootScripts(bool enabled);
+void AddRfcSetProcScripts();
 
 void AddRfcBossLootReviewScripts()
 {
     new Naxxramas::Rfc::BossLootProvider(Naxxramas::Rfc::Activation{true, true});
     AddRfcBossAreaSpellScripts();
+    // Stage 3 assets and SQL are still review candidates. Keep rate offers
+    // disabled until the complete matched package is approved for testing.
+    AddRfcSetLootScripts(false);
+    AddRfcSetProcScripts();
 }
