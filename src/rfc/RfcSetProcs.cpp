@@ -6,7 +6,6 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
-#include "Timer.h"
 #include "Unit.h"
 
 namespace
@@ -129,7 +128,8 @@ class spell_naxx_rfc_set_listener : public AuraScript
         // behavior remains a separate validation gate.
         if (player->HasSpellCooldown(listener) || !roll_chance_i(10))
             return;
-        player->AddSpellCooldown(listener, 0, getMSTime() + CooldownMs);
+        // Player::_AddSpellCooldown adds the current game time internally.
+        player->AddSpellCooldown(listener, 0, CooldownMs);
         if (listener == Infusion)
             player->CastSpell(player, Charge, true, nullptr, effect);
         else
