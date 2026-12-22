@@ -8,7 +8,7 @@ from build_playtest_seed import HASHES, extract
 
 SCHEMA = "acore_world"
 TOKEN = "RFC_STAGE2_APPROVED_MAINTENANCE"
-BACKUP_PATTERN = "^/root/CosmicCuddle-Backups/Pre-RFC-Stage2-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}$"
+BACKUP_PATTERN = "^/root/CosmicCuddle-Backups/(Pre-RFC-Stage2-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}|Pre-CharacterServices-2026-12-22_12-37-44)$"
 
 def render(insert, cuffs, binding):
     statements = tuple(x.strip() for x in (insert, cuffs, binding))
@@ -16,7 +16,8 @@ def render(insert, cuffs, binding):
         raise ValueError("Unreviewed SQL body")
     return """-- REVIEW ONLY: no execution approval is contained in this file.
 -- Existing realm, stopped game services and all other writers.
--- Fresh independently verified four-database/server/source/client backup required.
+-- Verified equivalent pre-RFC four-database/server/source/client backup required.
+-- The one owner-approved earlier backup is accepted only after baseline verification.
 -- Use a dedicated non-force session with full trigger metadata visibility.
 -- Operator confirmations are intentionally NOT set by this file.
 -- The backup path is an operator attestation, not a filesystem verification.
