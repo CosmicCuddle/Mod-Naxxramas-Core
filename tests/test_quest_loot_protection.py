@@ -444,7 +444,7 @@ class QuestLootProtectionContract(unittest.TestCase):
                 self.assertIn(claim, DOC)
 
     def test_workflow_pins_exact_head_and_does_not_upload(self):
-        self.assertIn("5780fa07cc1eb434f951a7056fbc1e006d9e92f0", WORKFLOW)
+        self.assertIn("0b2c33fd1b81d737beb41953463a2eab156f996c", WORKFLOW)
         self.assertIn("f463701d0bab3c9be2600766c45ed63c03cfe974", WORKFLOW)
         self.assertIn("b7d1eaf2260b05266b29f7c30e2c5f87e87821d0", WORKFLOW)
         self.assertIn("f43bc2c98aa7a291b673158fd578be304607b5e1", WORKFLOW)
