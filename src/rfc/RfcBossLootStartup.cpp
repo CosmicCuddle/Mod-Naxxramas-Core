@@ -14,7 +14,7 @@ void AddRfcBossLootReviewScripts()
     new Naxxramas::Rfc::BossLootProvider(Naxxramas::Rfc::Activation{true, true});
     AddRfcBossAreaSpellScripts();
     // Matched owner playtest only; exact native row and asset guards remain.
-    // Preserve installed Stage 3; remaining loot is not yet approved for activation.
-    AddRfcSetLootScripts(true, false);
+    // Preserve installed Stage 3; remaining loot enabled for approved owner playtest.
+    AddRfcSetLootScripts(true, true);
     AddRfcSetProcScripts();
 }
