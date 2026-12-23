@@ -1,0 +1,16 @@
+id	name	source	quality	bonding	ilvl	req	armor	stats	fire_res	block	damage_min	damage_max	delay_ms	effect_role	ppm	unique_equip	durability	buy	sell	de_skill	de_id	model_ref	class	subclass	sound	material	display	slot	sheath	ammo
+102035	Earthborer Hide Vest	ordinary:11320	2	2	20	15	80	3:4,7:4	0	0	0	0	0	0	0	0	70	3446	689	1	2	2317	4	2	-1	8	17214	5	0	0
+102036	Earthborer Clawgrips	ordinary:11320	2	2	20	15	49	3:3,4:3	0	0	0	0	0	0	0	0	25	1695	339	1	2	2167	4	2	-1	8	17178	10	0	0
+102037	Molten Iron Girdle	ordinary:11321	2	2	20	15	96	4:4,7:3	2	0	0	0	0	0	0	0	30	2099	419	25	2	5425	4	3	-1	5	7932	6	0	0
+102038	Ragefire Mystic's Tunic	ordinary:11319	2	2	21	16	82	5:4,6:4	0	0	0	0	0	0	0	0	70	4113	822	25	3	2985	4	2	-1	8	9739	5	0	0
+102039	Searing Blade Sash	ordinary:11322	2	2	20	15	19	5:3,6:2,7:2	0	0	0	0	0	0	0	0	20	1393	278	1	2	4786	4	1	-1	7	16833	6	0	0
+102040	Blade of the Burning Depths	rare:all	3	2	22	16	0	4:3,7:2	0	0	35	57	3200	90107	2	0	80	16302	3260	25	41	12992	2	8	-1	1	20071	17	1	0
+102041	Heart of Ragefire	rare:all	3	2	22	16	0	5:3,7:3,45:3	3	0	0	0	0	0	0	1	0	3250	812	25	41	1156	4	0	-1	1	9839	11	0	0
+102042	Molten Shot	rare:all	3	2	22	16	0	-	0	0	23	41	2600	90108	2	0	60	7280	1456	25	41	13136	2	3	-1	1	21071	26	0	3
+102043	Bow of Orgrimmar	quest:5730:5	2	1	20	14	0	-	0	0	18	32	2400	0	0	0	45	4861	972	1	22	11304	2	2	-1	2	20550	15	0	2
+102044	Shield of Orgrimmar	quest:5730:6	2	1	20	14	365	7:2	0	6	0	0	0	0	0	0	65	5111	1022	25	23	3655	4	6	-1	1	18696	14	4	0
+102045	Grimtotem Wristguards	quest:5724:3	2	1	19	14	73	4:2,7:2	0	0	0	0	0	0	0	0	30	1865	373	1	2	3211	4	3	-1	5	25766	9	0	0
+102046	Featherwoven Bindings	quest:5724:4	2	1	19	14	35	5:2,6:2	0	0	0	0	0	0	0	0	25	2360	472	25	3	14569	4	2	-1	8	13355	9	0	0
+102047	Darkweave Leggings	quest:5725:4,14356:4	2	1	20	15	69	5:4,6:3	0	0	0	0	0	0	0	0	55	4024	804	25	3	5199	4	2	-1	8	1978	7	0	0
+102048	Ring of the Beast Slayer	quest:5761:1	2	1	20	15	0	3:2,7:2	0	0	0	0	0	0	0	1	0	3350	837	25	3	12052	4	0	-1	5	9837	11	0	0
+102049	Ring of Fel Knowledge	quest:5761:2	2	1	20	15	0	5:2,6:2	0	0	0	0	0	0	0	1	0	3350	837	25	3	12052	4	0	-1	5	9837	11	0	0
